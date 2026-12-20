@@ -1,9 +1,9 @@
 # Job Digest
 
-Job Digest reads public remote-job boards every morning, filters out what you can't or wouldn't apply to, scores the rest against your skills, and emails you up to ten of the best new jobs, each linked straight to its apply page.
+Job Digest reads public remote-job boards every morning, filters out what you can't or wouldn't apply to, scores the rest against your skills, and emails you up to ten of the best new jobs per profile, each linked straight to its apply page. One person can keep several searches (for example backend lead and engineering manager) in one profile file; each enabled search gets its own email.
 
 - **Remote only**, filtered to the regions you can work from.
-- **Never repeats** a job it has already sent you.
+- **Never repeats** a job it has already sent to that profile.
 - **Free to run**: GitHub Actions, a free Neon Postgres database and your own email account.
 - **Private by design**: the repository holds code only. Your credentials, profile and job history live in your own secrets and database.
 
@@ -23,9 +23,9 @@ WWR       ┘                         every job stored ◄───────�
 1. **Fetch** recent listings from Himalayas, Jobicy, RemoteOK and We Work Remotely (about nine requests a day).
 2. **Normalize** them into one shape: title, company, regions, pay with period, seniority, apply link.
 3. **Deduplicate**: the same company and title on two boards is one job.
-4. **Gate**: drop jobs that aren't remote, aren't open to your regions, are the wrong role or level, are older than 30 days, are closed, or were already sent.
-5. **Score** 0–100: role fit (40), skills fit (40) and completeness, meaning region known and pay listed (20). Jobs whose role-plus-skills fit is below your `min_fit` are dropped.
-6. **Select** up to ten, newest week first, and email them.
+4. **Gate**, once per profile: drop jobs that aren't remote, aren't open to your regions, are the wrong role or level, are older than 30 days, are closed, or were already sent to that profile.
+5. **Score** 0–100: role fit (40), skills fit (40) and completeness, meaning region known and pay listed (20). Jobs whose role-plus-skills fit is below that profile's `min_fit` are dropped.
+6. **Select** up to ten per profile, newest week first, and email each enabled profile.
 
 Every fetched job is stored with its status and score, so you can always see why a job was or wasn't sent. Full details are in [docs/SPEC.md](docs/SPEC.md).
 
@@ -61,7 +61,7 @@ Files never committed (blocked by `.gitignore` and a pre-commit hook): `.env`, `
 
 ## Run your own copy
 
-Job Digest is meant to be forked: each person runs their own fork with their own credentials and profile. Nothing is shared between forks.
+Job Digest is meant to be forked: each person runs their own fork with their own credentials and profile file. Nothing is shared between forks.
 
 ### 1. Fork and clone
 
@@ -88,14 +88,14 @@ Job Digest sends through SMTP. With Gmail:
 
 Sending from your own address to your own address is the simplest setup.
 
-### 4. Write your profile
+### 4. Write your profiles
 
 ```bash
 cp profile.example.yaml profile.yaml
 cp .env.example .env
 ```
 
-Edit `profile.yaml` with your skills and weights, role tiers, exclusions, eligible regions and timezone, and `.env` with your credentials. Then check the profile:
+Edit `profile.yaml` with shared settings (timezone, eligible regions, languages, shared exclusions) and a `profiles:` list. Each profile has an `id`, a `name`, its own roles, skills and `profile_version`, and an optional `enabled` flag. A single search is a list of one. Put credentials in `.env`. Then check every profile:
 
 ```bash
 uv run job-digest validate-profile
@@ -107,7 +107,7 @@ uv run job-digest validate-profile
 uv run job-digest dry-run
 ```
 
-This fetches, scores and prints the email that would be sent, with scores, without sending anything. Use it, with `job-digest explain`, to tune your weights, `skills_saturation` and `min_fit`. `dry-run` only works locally; it refuses to run in GitHub Actions because Actions logs on a public fork are public.
+This fetches, scores and prints the email that would be sent for each profile, with scores, without sending anything. Pass `--profile <id>` to preview one search. Use it, with `job-digest explain`, to tune weights, `skills_saturation` and `min_fit`. `dry-run` only works locally; it refuses to run in GitHub Actions because Actions logs on a public fork are public. Set `enabled: false` on a profile until you are ready for it to go out on the daily run.
 
 ### 6. Add GitHub secrets
 
@@ -122,11 +122,11 @@ In your fork: **Settings → Secrets and variables → Actions → New repositor
 | ☐ | `SMTP_PORT` | Yes | e.g. `587` |
 | ☐ | `SMTP_USERNAME` | Yes | Your email address |
 | ☐ | `SMTP_PASSWORD` | Yes | Your app password |
-| ☐ | `NOTIFY_TO` | Yes | Where the digest goes |
+| ☐ | `NOTIFY_TO` | Yes | Where every profile's digest goes |
 | ☐ | `ALERT_TO` | No | Where operator alerts go (defaults to `NOTIFY_TO`) |
 | ☐ | `JOB_DIGEST_PROFILE` | Yes | The full contents of your `profile.yaml` |
 
-Every secret here must also appear in `.env.example` and in the `env` block of `.github/workflows/digest.yml`; a test checks that the last two match. A secret can't be viewed after it is saved, so keep your local `profile.yaml`. When you change it, update the secret and bump `profile_version`.
+Every secret here must also appear in `.env.example` and in the `env` block of `.github/workflows/digest.yml`; a test checks that the last two match. A secret can't be viewed after it is saved, so keep your local `profile.yaml`. When you change a profile, update the secret and bump that profile's `profile_version`.
 
 ### 7. Turn on security features
 
@@ -142,7 +142,7 @@ GitHub also disables schedules on public repositories after 60 days without acti
 
 ### 9. First emails
 
-The first digests may land in spam. Mark one as "Not spam" and later ones arrive in your inbox.
+The first digests may land in spam. Mark one as "Not spam" and later ones arrive in your inbox. Each enabled profile sends its own email, with the profile name in the subject.
 
 ---
 
@@ -151,7 +151,7 @@ The first digests may land in spam. Mark one as "Not spam" and later ones arrive
 Configuration is split by sensitivity:
 
 - **Credentials** (database, SMTP, addresses): GitHub Secrets, or `.env` locally.
-- **Profile** (skills, weights, roles, exclusions, regions, minimum score): the `JOB_DIGEST_PROFILE` secret, or `profile.yaml` locally.
+- **Profile** (shared settings plus a `profiles:` list of skills, weights, roles, exclusions and minimum score): the `JOB_DIGEST_PROFILE` secret, or `profile.yaml` locally.
 - **Settings** (sources and queries, page cap, recent-bucket days, retention, DB warm-up, alerts): defaults in code, each overridable by an environment variable.
 
 Details: [docs/ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-configuration).
@@ -160,9 +160,9 @@ Details: [docs/ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-configuration).
 
 | Command | What it does |
 |---|---|
-| `job-digest run` | Full daily pipeline |
-| `job-digest dry-run` | Everything except sending; prints the email with scores (local only) |
-| `job-digest validate-profile` | Checks your profile for errors |
+| `job-digest run` | Full daily pipeline for every enabled profile |
+| `job-digest dry-run [--profile ID ...]` | Everything except sending; prints each profile's email with scores (local only) |
+| `job-digest validate-profile` | Checks every profile for errors |
 
 ## Using another database or notifier
 

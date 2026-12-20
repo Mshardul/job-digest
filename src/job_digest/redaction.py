@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,24 +26,27 @@ EMAIL_PATTERN: re.Pattern[str] = re.compile(
 )
 
 
-def _build_profile_patterns(profile: Profile) -> list[re.Pattern[str]]:
+def _build_profile_patterns(profiles: Sequence[Profile]) -> list[re.Pattern[str]]:
     patterns: list[re.Pattern[str]] = []
     words: set[str] = set()
 
-    for skill in profile.skills:
-        words.add(skill.name)
-        words.update(skill.aliases)
+    for profile in profiles:
+        words.add(profile.id)
+        words.add(profile.name)
+        for skill in profile.skills:
+            words.add(skill.name)
+            words.update(skill.aliases)
 
-    for tier in profile.role_tiers:
-        words.update(tier.titles)
+        for tier in profile.role_tiers:
+            words.update(tier.titles)
 
-    words.update(profile.eligible_regions)
+        words.update(profile.eligible_regions)
 
-    words.update(profile.exclude.roles)
-    words.update(profile.exclude.levels)
-    words.update(profile.exclude.title_languages)
+        words.update(profile.exclude.roles)
+        words.update(profile.exclude.levels)
+        words.update(profile.exclude.title_languages)
 
-    for word in words:
+    for word in sorted(words, key=len, reverse=True):
         if not word:
             continue
         escaped = re.escape(word)
@@ -63,11 +67,11 @@ def _build_env_patterns() -> list[re.Pattern[str]]:
 
 
 class RedactionFilter(logging.Filter):
-    def __init__(self, profile: Profile | None = None) -> None:
+    def __init__(self, profiles: Sequence[Profile] | None = None) -> None:
         super().__init__()
-        self._profile = profile
+        self._profiles = profiles
         self._env_patterns = _build_env_patterns()
-        self._profile_patterns = _build_profile_patterns(profile) if profile else []
+        self._profile_patterns = _build_profile_patterns(profiles) if profiles else []
         self._email_pattern = EMAIL_PATTERN
 
     def _mask(self, text: str) -> str:
@@ -98,8 +102,10 @@ class RedactingFormatter(logging.Formatter):
         return super().format(record)
 
 
-def setup_logging(profile: Profile | None = None, level: int = logging.INFO) -> None:
-    filter = RedactionFilter(profile)
+def setup_logging(
+    profiles: Sequence[Profile] | None = None, level: int = logging.INFO
+) -> None:
+    filter = RedactionFilter(profiles)
     handler = logging.StreamHandler()
     handler.addFilter(filter)
     formatter = RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")

@@ -7,7 +7,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from job_digest.config.profile import Profile, load_profile, validate_profile
+from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.redaction import setup_logging
 
 
@@ -23,9 +23,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _load_profile_for_logging() -> Profile | None:
+def _load_profiles_for_logging() -> list[Profile] | None:
     try:
-        return load_profile()
+        return load_profiles()
     except Exception:
         return None
 
@@ -43,8 +43,8 @@ def _cmd_validate_profile() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    profile = _load_profile_for_logging()
-    setup_logging(profile)
+    profiles = _load_profiles_for_logging()
+    setup_logging(profiles)
 
     parser = build_parser()
     args = parser.parse_args(argv)

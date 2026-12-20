@@ -6,7 +6,7 @@ from job_digest.config.env import (
     ensure_required_env_vars,
     find_missing_env_vars,
 )
-from job_digest.config.profile import Profile, load_profile, validate_profile
+from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 
 __all__ = [
@@ -16,6 +16,6 @@ __all__ = [
     "ensure_required_env_vars",
     "find_missing_env_vars",
     "Profile",
-    "load_profile",
+    "load_profiles",
     "validate_profile",
 ]

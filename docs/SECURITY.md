@@ -6,7 +6,7 @@ Job Digest lives in a public repository, and workflow logs on a public repositor
 
 - Credentials: database URL and token, SMTP username and password.
 - Email addresses: recipients and alert addresses.
-- The personal profile: skills, weights, roles, regions, score threshold.
+- The personal profile: profile ids and names, skills, weights, roles, regions, score threshold.
 - Job listings and digests: what was fetched, scored, excluded or sent.
 
 None of these are ever committed, and none are ever written to workflow logs.
@@ -37,14 +37,14 @@ None of these are ever committed, and none are ever written to workflow logs.
 
 ### 2.4 Runtime
 
-- **Log masking filter:** every log record passes through a filter that masks profile values, credentials and email addresses. GitHub masks registered secret values, but only exact matches; values derived from them (a single skill out of the profile YAML, an address inside a sentence) are caught by this filter.
+- **Log masking filter:** every log record passes through a filter that masks profile values from every profile, credentials and email addresses. GitHub masks registered secret values, but only exact matches; values derived from them (a single skill out of the profile YAML, a profile name, an address inside a sentence) are caught by this filter.
 - **Counts only:** logs report counts ("himalayas: 47 fetched, 12 new") and non-identifying diagnostics such as gate names with counts, HTTP status codes and durations. Never titles, companies, scores, score breakdowns or addresses. Analysis data lives in the database and is read through local commands (SPEC §10.5).
 - **Content commands refuse in Actions:** `dry-run` and any other command that prints job content detect GitHub Actions (`GITHUB_ACTIONS=true`) and exit with an error.
-- **Leak test:** a test runs the pipeline on fixtures with a sample profile and fails the build if any profile value or address appears in captured log output.
+- **Leak test:** a test runs the pipeline on fixtures with sample profiles and fails the build if any profile value or address appears in captured log output.
 
 ## 3. Fork owners
 
-- Put credentials and the profile only in your fork's GitHub Secrets (and a local, git-ignored `.env` / `profile.yaml`).
+- Put credentials and the profile file only in your fork's GitHub Secrets (and a local, git-ignored `.env` / `profile.yaml`).
 - Enable secret scanning and push protection in your fork's settings.
 - Install the pre-commit hooks before making changes: `uv run pre-commit install`.
 - Your fork is public too: treat its logs as public.

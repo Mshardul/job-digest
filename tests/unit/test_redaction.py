@@ -11,35 +11,52 @@ from job_digest.config.profile import Exclude, Profile, RoleTier, Scoring, Skill
 from job_digest.redaction import RedactingFormatter, RedactionFilter
 
 
-@pytest.fixture
-def sample_profile() -> Profile:
-    return Profile(
-        profile_version=1,
-        user_id="test-user",
-        timezone="Europe/Berlin",
-        eligible_regions=["Germany", "Worldwide", "APAC"],
-        role_tiers=[
+def _profile(**overrides: object) -> Profile:
+    data: dict[str, object] = {
+        "id": "backend-lead",
+        "name": "Backend Lead",
+        "profile_version": 1,
+        "user_id": "test-user",
+        "timezone": "Europe/Berlin",
+        "eligible_regions": ["Germany", "Worldwide", "APAC"],
+        "role_tiers": [
             RoleTier(points=40, titles=["Tech Lead", "Staff Engineer"]),
             RoleTier(points=30, titles=["Senior Software Engineer"]),
             RoleTier(points=18, titles=["Senior SRE"]),
             RoleTier(points=10, titles=["Backend Engineer"]),
         ],
-        skills=[
+        "skills": [
             Skill(name="Python", weight=10, aliases=["python"]),
             Skill(name="Go", weight=8, aliases=["golang"]),
             Skill(name="AWS", weight=6, aliases=["Amazon Web Services"]),
             Skill(name="Postgres", weight=5, aliases=["PostgreSQL"]),
         ],
-        skills_saturation=14.5,
-        exclude=Exclude(
+        "skills_saturation": 14.5,
+        "exclude": Exclude(
             roles=["frontend", "full-stack"],
             levels=["principal"],
             title_languages=["Java", "C#"],
         ),
-        primary_languages=["Python", "Go"],
-        scoring=Scoring(),
-        min_fit=30,
-    )
+        "primary_languages": ["Python", "Go"],
+        "scoring": Scoring(),
+        "min_fit": 30,
+    }
+    data.update(overrides)
+    return Profile.model_validate(data)
+
+
+@pytest.fixture
+def sample_profiles() -> list[Profile]:
+    return [
+        _profile(),
+        _profile(
+            id="platform-search",
+            name="Platform Search",
+            eligible_regions=["Ireland"],
+            role_tiers=[RoleTier(points=40, titles=["Staff Platform Engineer"])],
+            skills=[Skill(name="Rust", weight=9, aliases=["rustlang"])],
+        ),
+    ]
 
 
 @pytest.fixture
@@ -56,14 +73,16 @@ def fake_env() -> dict[str, str]:
 
 
 def test_log_masking_filters_credentials_and_profile(
-    sample_profile: Profile, fake_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    sample_profiles: list[Profile],
+    fake_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for key, value in fake_env.items():
         monkeypatch.setenv(key, value)
 
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
-    filter = RedactionFilter(sample_profile)
+    filter = RedactionFilter(sample_profiles)
     handler.addFilter(filter)
     handler.setFormatter(
         RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
@@ -79,8 +98,9 @@ def test_log_masking_filters_credentials_and_profile(
         f"Notify to {fake_env['NOTIFY_TO']} and alert to {fake_env['ALERT_TO']}",
         f"Profile content: {fake_env['JOB_DIGEST_PROFILE']}",
         "Skill: Python, alias: golang",
-        "Role: Tech Lead, Senior Software Engineer",
-        "Region: Germany, Worldwide",
+        "Skill: Rust, alias: rustlang",
+        "Role: Tech Lead, Senior Software Engineer, Staff Platform Engineer",
+        "Region: Germany, Worldwide, Ireland",
         "Exclude: frontend, principal, Java",
         "Email: test@example.com",
         "Short skill Go should not match going",
@@ -96,10 +116,14 @@ def test_log_masking_filters_credentials_and_profile(
 
     assert "Python" not in output or output.count("***") > 0
     assert "golang" not in output
+    assert "Rust" not in output
+    assert "rustlang" not in output
     assert "Tech Lead" not in output
     assert "Senior Software Engineer" not in output
+    assert "Staff Platform Engineer" not in output
     assert "Germany" not in output
     assert "Worldwide" not in output
+    assert "Ireland" not in output
     assert "frontend" not in output
     assert "principal" not in output
     assert "Java" not in output
@@ -107,10 +131,10 @@ def test_log_masking_filters_credentials_and_profile(
     assert "going" in output
 
 
-def test_overlapping_and_repeated_values_masked(sample_profile: Profile) -> None:
+def test_overlapping_and_repeated_values_masked(sample_profiles: list[Profile]) -> None:
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
-    filter = RedactionFilter(sample_profile)
+    filter = RedactionFilter(sample_profiles)
     handler.addFilter(filter)
     handler.setFormatter(
         RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
@@ -130,14 +154,16 @@ def test_overlapping_and_repeated_values_masked(sample_profile: Profile) -> None
 
 
 def test_exception_traceback_masked(
-    sample_profile: Profile, fake_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    sample_profiles: list[Profile],
+    fake_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for key, value in fake_env.items():
         monkeypatch.setenv(key, value)
 
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
-    filter = RedactionFilter(sample_profile)
+    filter = RedactionFilter(sample_profiles)
     handler.addFilter(filter)
     handler.setFormatter(
         RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
@@ -160,10 +186,10 @@ def test_exception_traceback_masked(
         assert value not in output, f"Credential leaked in traceback: {value}"
 
 
-def test_format_args_masked(sample_profile: Profile) -> None:
+def test_format_args_masked(sample_profiles: list[Profile]) -> None:
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
-    filter = RedactionFilter(sample_profile)
+    filter = RedactionFilter(sample_profiles)
     handler.addFilter(filter)
     handler.setFormatter(
         RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
@@ -179,3 +205,27 @@ def test_format_args_masked(sample_profile: Profile) -> None:
 
     assert "test@example.com" not in output
     assert "***" in output
+
+
+def test_profile_id_and_name_are_masked(sample_profiles: list[Profile]) -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    filter = RedactionFilter(sample_profiles)
+    handler.addFilter(filter)
+    handler.setFormatter(
+        RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
+    )
+    logger = logging.getLogger("test_profile_identity")
+    logger.handlers.clear()
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+    logger.info(
+        "Loaded backend-lead / Backend Lead and platform-search / Platform Search"
+    )
+
+    output = stream.getvalue()
+    assert "backend-lead" not in output
+    assert "Backend Lead" not in output
+    assert "platform-search" not in output
+    assert "Platform Search" not in output

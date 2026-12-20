@@ -11,19 +11,19 @@ Related documents:
 
 ## 1. Purpose
 
-Job Digest fetches remote job listings from public job boards, filters them against a personal profile, scores what is left, and emails a short daily list of the best matches. Every job in the email links straight to its apply page.
+Job Digest fetches remote job listings from public job boards, filters them against one or more personal profiles, scores what is left, and emails a short daily list of the best matches for each profile. Every job in the email links straight to its apply page.
 
-The goal is a list short enough to read over coffee: at most ten jobs a day, never a job seen before, and nothing that the reader cannot actually apply to.
+The goal is a list short enough to read over coffee: at most ten jobs per profile per day, never a job that profile has already been sent, and nothing that the reader cannot actually apply to.
 
 ## 2. Scope
 
 ### 2.1 In scope for v1
 
 - Remote jobs only, and only jobs open to the profile's eligible regions (or whose eligibility cannot be determined; see §6.2).
-- One user: whoever runs the repository. The data model carries a `user_id` from day one so more users can be added without a schema rewrite.
+- One user: whoever runs the repository. That user may keep several profiles (for example a backend-lead search and an engineering-manager search). The data model carries a `user_id` from day one so more users can be added without a schema rewrite, and a `profile_id` so each search is scored and sent on its own.
 - Four public sources: Himalayas, Jobicy, RemoteOK and We Work Remotely (§4).
-- One compact daily email, sent in the morning of the profile's timezone.
-- Every fetched job is stored with its status and score, so past decisions can be inspected.
+- One compact daily email per enabled profile, sent in the morning of the profile's timezone, all to the same recipient (`NOTIFY_TO`).
+- Every fetched job is stored, and every profile's status and score for that job are stored, so past decisions can be inspected.
 - Zero cost: every component runs on a free tier.
 
 ### 2.2 Out of scope for v1
@@ -33,14 +33,15 @@ The goal is a list short enough to read over coffee: at most ten jobs a day, nev
 - LLM-based checks of any kind.
 - Filtering by timezone overlap (the field is stored, not used).
 - Pay-based scoring and currency conversion.
-- A UI for editing the profile.
+- A UI for creating or editing profiles. Profiles are edited in YAML.
+- Flagging a job that appears under several of a user's profiles, or showing which profiles overlap most.
 - Outreach help (finding contacts, drafting cold emails). Planned as a separate project; see PLAN.md.
 
 These are tracked in the backlog in [PLAN.md](PLAN.md).
 
 ### 2.3 Audience over time
 
-1. **v1:** a single user (you).
+1. **v1:** a single user (you), with one or more profiles.
 2. **Next:** a few friends, each receiving their own separate email.
 3. **Long term:** a configurable newsletter where each person sets their own domain, skills, roles and weights.
 
@@ -48,24 +49,51 @@ Until the newsletter exists, anyone else can run Job Digest by forking the repos
 
 ### 2.4 First deployment (v0)
 
-The first deployment implements a thin slice of this spec: one source (Himalayas), the gates and scoring needed to pick a useful ten, an email, and the daily schedule. What it includes and defers is listed in [PLAN.md](PLAN.md#thin-slice-v0--first-deployment). Everything deferred stays in scope for v1 and is added in later increments.
+The first deployment implements a thin slice of this spec: one source (Himalayas), several profiles, the gates and scoring needed to pick a useful ten per profile, one email per enabled profile, and the daily schedule. What it includes and defers is listed in [PLAN.md](PLAN.md#thin-slice-v0--first-deployment). Everything deferred stays in scope for v1 and is added in later increments.
+
+### 2.5 Profiles
+
+One `profile.yaml` (and one `JOB_DIGEST_PROFILE` secret) holds shared settings plus a `profiles:` list. A single search is a list of one. The flat single-profile file shape is not accepted.
+
+Shared fields, written once: `user_id`, `timezone`, `eligible_regions`, `primary_languages`, `exclude`, and optionally `min_fit` and `scoring`.
+
+Each profile entry has:
+
+| Field | Meaning |
+|---|---|
+| `id` | Database key. Pattern `^[a-z][a-z0-9-]*$`, unique in the file (case differences included). |
+| `name` | Email subject tag. Non-blank. |
+| `profile_version` | Integer ≥ 1. Bumped when that profile's weights or thresholds change. |
+| `enabled` | Optional, default `true`. `run` sends only enabled profiles. |
+| `role_tiers`, `skills` | Required. The search's own roles and weighted skills. |
+| `skills_saturation`, `min_fit`, `scoring` | Optional overrides of the shared values. |
+| `exclude` | Optional. Added to the shared exclusion lists. |
+
+Merge rules:
+
+- A profile inherits every shared field.
+- `exclude.roles`, `exclude.levels` and `exclude.title_languages` are the shared list followed by the profile's list, without duplicates. Merging never mutates the shared lists.
+- A profile's `min_fit`, `scoring` and `skills_saturation` replace the shared value when present.
+- After merging, `min_fit` must exist. If neither the shared level nor the profile sets it, that is an error naming the profile.
+- The loader returns one merged profile per entry, with `id`, `name` and `enabled` added.
+
+`validate-profile` checks every profile. It warns, per profile, when `min_fit` is low enough that skills alone could qualify (§7), and it warns when no profile is enabled.
 
 ## 3. Daily pipeline
 
 Each run performs these steps in order:
 
-1. **Validate** the profile and required environment variables; stop with a clear message if anything is missing or malformed.
+1. **Validate** every profile and the required environment variables; stop with a clear message if anything is missing or malformed.
 2. **Migrate** the database to the latest schema (fails loudly on error).
-3. **Fetch** listings from every enabled source (§4).
+3. **Fetch** listings from every enabled source (§4), once for the whole run.
 4. **Normalize** each listing into the common job shape (§5).
 5. **Deduplicate** across sources (§5.4).
 6. **Close jobs** that disappeared from sources that return a complete feed (§5.5).
-7. **Gate**: apply hard filters; failures are stored as `excluded` with a reason (§6).
-8. **Score** the remaining jobs from 0 to 100 and keep the score breakdown (§7).
-9. **Select** up to ten jobs for the digest (§8).
-10. **Render and send** the email (§9).
-11. **Record** sent history, job statuses, score breakdowns and the run summary with its funnel (§10).
-12. **Alert** the operator if a health check failed (§11).
+7. **For each enabled profile:** gate, score, select, render and send (§6–§9). Failures are stored as `excluded` with a reason. One profile erroring, or one source failing, does not stop the other profiles' emails. The run still exits non-zero so GitHub flags it.
+8. **Record** sent history, job statuses, score breakdowns and the run summary with its funnel (§10). Sent history is written only after a successful send, so a failed send is retried on the next run.
+9. **Alert** the operator if a health check failed (§11).
+
+`dry-run` evaluates every profile unless `--profile <id>` is given, and prints each rendered email without sending.
 
 ## 4. Sources
 
@@ -82,11 +110,14 @@ About nine requests a day in total.
 
 ### 4.1 Query behaviour to confirm during the build
 
-The queries live in configuration, so adjusting them is a config change, not a code change. Three behaviours are confirmed by trial calls before the queries are finalized:
+The queries live in configuration, so adjusting them is a config change, not a code change. These behaviours are confirmed by trial calls before the queries are finalized:
 
 - Whether a multi-word Himalayas `q` means AND or OR.
 - Whether a multi-tag RemoteOK filter (`python,golang`) means AND or OR.
 - What Himalayas does with a `country` filter for the profile's country, and whether it is worth using.
+- Whether a Himalayas `guid` is unique per job, and which `salaryPeriod` and `employmentType` values the API returns.
+
+A first look at one Himalayas search response (2026-12-20) showed top-level keys `comments`, `updatedAt`, `offset`, `limit` (20), `totalCount`, `jobs`, and job keys including `applicationLink`, `categories`, `companyName`, `currency`, `description`, `employmentType`, `guid`, `locationRestrictions`, `maxSalary`, `minSalary`, `pubDate`, `salaryPeriod`, `seniority`, `timezoneRestrictions` and `title`. `totalCount` was 5000 for a two-word query, which suggests loose matching. AND/OR, `guid` uniqueness and the other items above stay open until the trial in PLAN v0 is finished. The adapter follows what that trial shows, not the documentation.
 
 ### 4.2 Pagination
 
@@ -144,7 +175,7 @@ Every listing, whatever its source, is converted into this shape. All labels are
 | `tags` | Source tags |
 | `also_on` | Other sources where the same job appeared (§5.4) |
 
-Per-user results of evaluation (status, score, matched skills, exclusion reason, config version) are stored separately from the job itself; see §10.
+Per-profile results of evaluation (status, score, matched skills, exclusion reason, config version) are stored separately from the job itself; see §10.
 
 ### 5.2 Title normalization
 
@@ -171,21 +202,25 @@ Sources that return only a recent window (typically Himalayas, RemoteOK and Jobi
 
 ## 6. Gates (hard filters)
 
-A job that fails any gate is stored with status `excluded` and an `exclusion_reason` naming the gate. The excluded role types, levels and languages come from the profile (`exclude`; see `profile.example.yaml`). A job passes only if all of these hold:
+Gates run once per profile. A job that fails any gate for that profile is stored with status `excluded` and an `exclusion_reason` naming the gate. The excluded role types, levels and languages come from the merged profile (`exclude`; see §2.5 and `profile.example.yaml`). A job passes for a profile only if all of these hold:
 
 1. It is remote.
-2. It is open to the user's eligible regions, or its regions are unknown (§6.2).
+2. It is open to the profile's eligible regions, or its regions are unknown (§6.2).
 3. Its title does not name an excluded role type (`exclude.roles`, for example frontend or full-stack).
 4. Its title does not name an excluded level (`exclude.levels`, for example principal).
 5. Its title does not name an excluded language (`exclude.title_languages`).
 6. It was posted within `max_age_days` (30 by default).
 7. It is not closed.
-8. It has never been sent to this user before.
+8. It has never been sent to this profile before.
+
+Title matching for exclusions is case-insensitive and on whole words; multi-word entries match as phrases. `Java` excludes "Java Developer" and does not exclude "JavaScript Engineer".
+
+In v0 every Himalayas listing is treated as remote, so the remote gate is not applied until the other sources land.
 
 ### 6.1 Role domain
 
 - The target domain is defined by the profile's role tiers (§7.1), not by a separate gate. A job whose title matches no tier gets 0 role points and normally falls below `min_fit`, so unrelated roles drop out at selection.
-- A skill is never a domain: a job that mentions a skill but matches no role tier must not qualify on the skill alone. `validate-profile` warns if `min_fit` is low enough for that to happen (§7).
+- A skill is never a domain: a job that mentions a skill but matches no role tier must not qualify on the skill alone. `validate-profile` warns, per profile, if `min_fit` is low enough for that to happen (§7).
 - All employment types are included.
 - Levels are included or excluded through `exclude.levels`.
 
@@ -199,11 +234,13 @@ Eligible regions come from the profile (`eligible_regions`): for example the use
 4. If nothing can be parsed, store an empty region list (shown as `–`) and keep the job.
 5. Record where the regions came from (`region_source`: structured field, description keywords, or none), so parser quality can be measured.
 
+A job whose regions are `["United States"]` is excluded for a profile eligible for India. A job whose regions are `["United States", "India"]` is kept. An empty Himalayas `locationRestrictions` list is worldwide and is kept.
+
 The share of jobs ending up as `–` is measured during the build (milestone 5) to judge whether the parser is good enough.
 
 ## 7. Scoring
 
-Jobs that pass the gates are scored from 0 to 100. Every point value below is a default that the profile can override (`scoring`).
+Jobs that pass a profile's gates are scored from 0 to 100 against that profile. Every point value below is a default that the profile can override (`scoring`).
 
 | Component | Points | What it measures |
 |---|---|---|
@@ -219,7 +256,9 @@ total = fit + completeness                      (0–100)
 
 `min_fit` (§8) is checked against `fit`, never against `total`. Completeness cannot rescue a weak match; it only lifts complete listings above incomplete ones. `validate-profile` warns when `min_fit` is low enough that skills alone (without a role match) could reach it.
 
-Each evaluation stores the `profile_version` that produced it and the full breakdown (§7.6).
+Each evaluation stores the `profile_id` and `profile_version` that produced it and the full breakdown (§7.6).
+
+In v0, completeness and the language penalty are deferred: they are recorded as 0 in the breakdown, and `score` equals `fit`.
 
 ### 7.1 Role fit (up to 40)
 
@@ -276,24 +315,27 @@ Every evaluation stores a breakdown: the matched role tier and points, each matc
 
 ## 8. Selection
 
+Selection runs once per profile:
+
 1. **Recent bucket first:** jobs posted within the last 7 days (configurable).
 2. Only if the recent bucket holds fewer than 10 jobs, add jobs posted 8–30 days ago.
-3. Drop jobs whose `fit` (§7) is below `min_fit` (configurable; calibrated with dry runs in milestone 6).
+3. Drop jobs whose `fit` (§7) is below that profile's `min_fit` (configurable; calibrated with dry runs).
 4. Sort by total score; break ties by newer `posted_at`.
 5. Take the top 10.
-6. Never include a job already sent to this user (sent history keyed by `user_id` + job).
+6. Never include a job already sent to this profile (sent history keyed by `user_id` + `profile_id` + job). The same job may be sent to two different profiles.
 
 On a thin day, send whatever qualifies, with a note at the top. On an empty day, send a short "no matches today" email.
 
-Selected jobs become `sent`. Jobs that passed the gates but were not selected become `eligible_not_sent` and remain candidates for later days while they are within 30 days.
+Selected jobs become `sent` for that profile. Jobs that passed the gates but were not selected become `eligible_not_sent` and remain candidates for later days while they are within 30 days.
 
 ## 9. Email
 
 ### 9.1 Delivery
 
-- One email per day, in the morning of the profile's timezone. The schedule is one cron line in UTC (default 02:15 UTC); GitHub may start scheduled runs late.
-- One separate email per recipient; recipients never see each other's addresses.
+- One email per enabled profile per day, in the morning of the profile's timezone. The schedule is one cron line in UTC (default 02:15 UTC); GitHub may start scheduled runs late.
+- Every profile email goes to `NOTIFY_TO`. Recipients never see each other's addresses. Friends, when added later, each run their own fork.
 - Sent over SMTP. A simple setup sends from your own Gmail to your own address with an app password (see ARCHITECTURE.md).
+- Job titles and companies containing `<`, `&` or quotes are HTML-escaped. Links use only `http(s)` URLs; any other apply URL is rendered as plain text.
 
 ### 9.2 Content
 
@@ -324,9 +366,14 @@ Python, Postgres
 Himalayas was unavailable today.
 ```
 
-### 9.3 Template — to be discussed
+### 9.3 Template
 
-The exact template (subject wording, HTML vs. plain-text styling, the thin-day and empty-day wording) is still to be discussed and is settled in milestone 7. Until then, the content in §9.2 is the agreed baseline.
+Subject lines, settled 2026-12-20:
+
+- With jobs: `[<name>] Job Digest — <n> jobs · <date in profile timezone>`
+- Empty day: `[<name>] Job Digest — no matches today`
+
+The body is a plain compact list plus an HTML alternative. Thin-day and empty-day wording, and any further visual polish, can still be adjusted in milestone 7. Until then, the content in §9.2 is the agreed baseline.
 
 ### 9.4 Time display
 
@@ -341,17 +388,19 @@ Every fetched job is stored, regardless of score. There is no storage threshold.
 | Table | Holds |
 |---|---|
 | `jobs` | One row per deduplicated job (fields in §5.1) |
-| `job_evaluations` | Per `user_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
-| `sent_history` | Per `user_id` + job: when it was sent and in which run |
+| `job_evaluations` | Per `user_id` + `profile_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
+| `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
 | `runs` | One row per run: start/end time, outcome, per-source fetch stats (counts, HTTP status, duration), the funnel (§10.5), counts per status |
+
+`job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. No production database has applied the first schema yet, so v0 rewrites that initial migration in place and keeps the same revision id. A local SQLite file created before this change must be deleted.
 
 ### 10.2 Statuses
 
 | Status | Meaning |
 |---|---|
-| `sent` | Included in a digest |
-| `eligible_not_sent` | Passed the gates but not selected (yet) |
-| `excluded` | Failed a gate; `exclusion_reason` says which |
+| `sent` | Included in that profile's digest |
+| `eligible_not_sent` | Passed that profile's gates but not selected (yet) |
+| `excluded` | Failed a gate for that profile; `exclusion_reason` says which |
 | `closed` | No longer in its source feed |
 
 ### 10.3 Retention
@@ -361,14 +410,14 @@ Every fetched job is stored, regardless of score. There is no storage threshold.
 
 ### 10.4 Profile versioning
 
-The profile carries a `profile_version`. Every score stores the version that produced it, so a change in weights can be traced to its effect on results.
+Each profile carries its own `profile_version`. Every score stores the `profile_id` and the version that produced it, so a change in one profile's weights can be traced to its effect on results.
 
 ### 10.5 Observability
 
 Tuning needs data, so the database keeps what logs may not (SECURITY.md):
 
 - **Per evaluation:** the score breakdown (§7.6) and the region source (§6.2).
-- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration).
+- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). Funnel counts may be kept per profile; logs still carry counts only.
 - **Reading it:** through local read-only CLI commands (§12), which refuse to run inside GitHub Actions.
 
 Public workflow logs carry only counts and non-identifying diagnostics such as gate names with counts, HTTP status codes and durations.
@@ -389,9 +438,9 @@ Alerts are separate from the digest and never appear in it.
 
 | Command | What it does |
 |---|---|
-| `job-digest run` | The full daily pipeline (§3) |
-| `job-digest dry-run` | Runs everything except sending; prints the email with scores. Local only — refuses to run inside GitHub Actions |
-| `job-digest validate-profile` | Checks the profile for errors; also the first step of every workflow run |
+| `job-digest run` | The full daily pipeline (§3) for every enabled profile |
+| `job-digest dry-run [--profile ID ...]` | Runs everything except sending; prints each rendered email with scores. Evaluates every profile unless `--profile` is given. Local only — refuses to run inside GitHub Actions |
+| `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run |
 
 Further read-only commands for querying stored data are added as needed, for example `job-digest explain <job>` (score breakdown) and `job-digest funnel` (recent runs). Any command that prints job content refuses to run inside GitHub Actions.
 
@@ -399,11 +448,13 @@ Further read-only commands for querying stored data are added as needed, for exa
 
 | Question | Settled in |
 |---|---|
-| AND/OR semantics of Himalayas and RemoteOK queries; Himalayas `country` filter | Milestones 2–3 |
+| AND/OR semantics of Himalayas and RemoteOK queries; Himalayas `country` filter; Himalayas `guid` uniqueness and salary/employment values | Milestones 2–3 / v0 Himalayas increment |
 | Production database and its SQLAlchemy driver | Settled: Neon Postgres with `psycopg` (ARCHITECTURE §5) |
+| Several profiles per user, one email per enabled profile | Settled: 2026-12-20 (SPEC §2.5, §9) |
+| Email subject line | Settled: 2026-12-20 (SPEC §9.3) |
 | Share of jobs with unknown regions | Milestone 5 |
-| `min_fit` and `skills_saturation` values | Milestone 6 |
+| `min_fit` and `skills_saturation` values | Milestone 6 / v0 calibration |
 | Skill-matching false positives (fixture set) | Milestone 6 |
 | Which sources return a complete feed (`complete_feed`) | Milestones 2–3 |
-| Exact email template | Milestone 7 |
+| Remaining email template polish | Milestone 7 |
 | Schedule keepalive mechanism | Milestone 8 |

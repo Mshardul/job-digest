@@ -8,3 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Project documentation: specification, architecture, security guards and implementation plan.
+- Spec and plan for several profiles per user: one profile file, one email per enabled profile, evaluations and sent history keyed by profile.
+
+### Changed
+- First deployment (v0) now includes multiple profiles, not a single search.

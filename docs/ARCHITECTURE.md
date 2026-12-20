@@ -23,7 +23,7 @@ Your fork ──► GitHub Actions (daily cron) ──► job boards (public API
                     └── secrets: the checklist in the README (step 6), mirrored by §4 below
 ```
 
-- Each fork runs fully separately: its own schedule, database, mail account and profile. No data is shared between forks.
+- Each fork runs fully separately: its own schedule, database, mail account and profile file. No data is shared between forks. One fork may keep several profiles; each enabled profile gets its own email to `NOTIFY_TO`.
 - Workflow logs on a public repository are public, so the code never prints profile values, job lists or email addresses (see SECURITY.md).
 - GitHub disables scheduled workflows on new forks, and on public repositories after 60 days without activity. The README covers enabling the workflow after forking, and a keepalive workflow keeps the schedule active without committing data. The exact keepalive mechanism is verified in milestone 8.
 - The schedule is a cron line in `.github/workflows/digest.yml` (`15 2 * * *`, i.e. 02:15 UTC). A fork changes the time by editing that one line.
@@ -60,7 +60,7 @@ Configuration is split three ways by sensitivity.
 | Kind | Contents | Where it lives | In the repository |
 |---|---|---|---|
 | **Credentials** | `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `NOTIFY_TO`, `ALERT_TO` | GitHub Secrets; local `.env` | `.env.example` with placeholders |
-| **Personal profile** | Skills and weights, aliases, role tiers, exclusions, primary languages, eligible regions, scoring weights (`scoring`), `skills_saturation`, `min_fit`, timezone, `profile_version` | `JOB_DIGEST_PROFILE` secret (YAML); local `profile.yaml` | `profile.example.yaml` with neutral sample values |
+| **Personal profile** | Shared settings (`user_id`, timezone, eligible regions, primary languages, shared exclusions, optional shared `min_fit` and `scoring`) plus a `profiles:` list. Each profile has `id`, `name`, `enabled`, its own `profile_version`, role tiers, skills, and optional overrides | `JOB_DIGEST_PROFILE` secret (YAML); local `profile.yaml` | `profile.example.yaml` with neutral sample values |
 | **Settings** | Enabled sources and queries, page cap, recent-bucket days, retention days, `db.warmup_on_start`, `alerts.enabled` | Defaults in code | Yes; each overridable by environment variable |
 
 Notes:
@@ -68,12 +68,13 @@ Notes:
 - The README's secrets checklist is the list of every secret a fork must set. When a credential is added here, it is added there, to `.env.example` and to the `env` block of `digest.yml` in the same pull request; a test checks the last two against each other (PLAN, milestone 8).
 - A real profile never appears in the repository, not even as the example. Docs and the spec describe how the profile works and use neutral sample values; anything private lives in the profile secret.
 - A GitHub secret cannot be read back once saved, so keep a local copy of `profile.yaml`.
-- `job-digest validate-profile` checks the profile locally, and runs as the first step of every workflow.
+- One secret holds every profile. `job-digest validate-profile` checks every profile locally, and runs as the first step of every workflow. `run` sends only profiles with `enabled: true`; `dry-run` evaluates every profile unless `--profile <id>` is given.
+- Profile merge rules, ids and the `enabled` flag are defined in SPEC §2.5.
 - Settings overrides use the `JOB_DIGEST_` prefix (for example `JOB_DIGEST_RECENT_DAYS`, `JOB_DIGEST_ALERTS_ENABLED`, `JOB_DIGEST_DB_WARMUP_ON_START`).
 
 ## 5. Storage
 
-- **SQLAlchemy** for all database access, with portable column types (JSON for lists) and no dialect-specific SQL, so the same code runs on any SQLAlchemy-supported database.
+- **SQLAlchemy** for all database access, with portable column types (JSON for lists) and no dialect-specific SQL, so the same code runs on any SQLAlchemy-supported database. Jobs are shared across profiles. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`.
 - **Alembic** migrations are applied automatically at the start of every run. A failed migration stops the run and raises an alert.
 - **`DATABASE_URL`** selects the database by its URL scheme.
 - **Default production database: Neon Postgres** (free plan, no time limit, no card; the compute scales to zero after 5 minutes idle, which the connection retry below covers). Local development and tests use a plain SQLite file. Driver: `psycopg` (v3); URL form `postgresql+psycopg://...`. Turso/libSQL was considered and set aside because its SQLAlchemy dialect is experimental.
@@ -85,7 +86,7 @@ Notes:
 
 ## 6. Email delivery
 
-- **v1 notifier: generic SMTP.** Tested with Gmail: `smtp.gmail.com`, port 587 with STARTTLS, using a Google app password (requires 2-Step Verification). A simple setup sends from your own address to your own address.
+- **v1 notifier: generic SMTP.** Tested with Gmail: `smtp.gmail.com`, port 587 with STARTTLS, using a Google app password (requires 2-Step Verification). A simple setup sends from your own address to your own address. Each enabled profile produces its own message; the subject is tagged with the profile name (SPEC §9.3).
 - **First-run deliverability:** the first emails may land in spam; mark them "Not spam" once.
 - Outlook (OAuth) and Resend are planned as further notifiers after v1.
 
@@ -142,7 +143,8 @@ job-digest/
 │   ├── ARCHITECTURE.md             # structure, configuration, deployment
 │   ├── SECURITY.md                 # privacy and security guards
 │   ├── PLAN.md                     # build milestones and post-v1 backlog
-│   └── HOWTO.md                    # task-oriented guide: setup, tuning, troubleshooting
+│   ├── HOWTO.md                    # task-oriented guide: setup, tuning, troubleshooting
+│   └── superpowers/                # task-level plans and designs; SPEC still wins
 ├── migrations/                     # Alembic database migrations
 │   ├── env.py
 │   ├── script.py.mako
@@ -153,13 +155,13 @@ job-digest/
 │   └── job_digest/
 │       ├── __init__.py
 │       ├── cli.py                  # run, dry-run, validate-profile, explain, funnel
-│       ├── pipeline.py             # the daily pipeline, step by step
+│       ├── pipeline.py             # the daily pipeline; fetch once, then once per enabled profile
 │       ├── alerts.py               # operator alerts (silent sources, DB, migrations)
 │       ├── redaction.py            # log masking filter
 │       ├── config/
 │       │   ├── __init__.py
 │       │   ├── settings.py         # code defaults, env overrides
-│       │   ├── profile.py          # profile model and validation
+│       │   ├── profile.py          # shared settings, profiles list, merge and validation
 │       │   └── env.py              # required-env-var checks per adapter
 │       ├── models/
 │       │   ├── __init__.py

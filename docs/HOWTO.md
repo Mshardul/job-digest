@@ -61,7 +61,7 @@ Expect `true`, every status `enabled`, and `"default_workflow_permissions":"read
 ## Planned sections
 
 - Fork, configure and run your own copy (today: README, "Run your own copy").
-- Write and tune your profile: weights, role tiers, skill-matching options, `min_fit`.
-- Read a dry run and calibrate with `explain` and `funnel`.
+- Write and tune profiles: shared settings, the `profiles:` list, `enabled`, weights, role tiers, skill-matching options, `min_fit`.
+- Read a dry run and calibrate each profile with `explain` and `funnel`. Enable profiles one at a time.
 - Add a source, notifier or renderer.
 - Troubleshoot a failed or silent run.
