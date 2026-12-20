@@ -1,0 +1,37 @@
+"""Hard filters that exclude jobs per profile."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from job_digest.config.profile import Profile
+from job_digest.models.job import Job
+from job_digest.processing.regions import is_region_eligible, resolve_regions
+from job_digest.processing.text import contains_term
+
+
+def _title_hits(title: str, entries: list[str]) -> bool:
+    return any(contains_term(title, entry) for entry in entries)
+
+
+def evaluate_gates(
+    job: Job,
+    profile: Profile,
+    now: datetime,
+    max_age_days: int,
+    sent_ids: set[int],
+) -> str | None:
+    regions, _source = resolve_regions(job)
+    if not is_region_eligible(regions, profile.eligible_regions):
+        return "region"
+    if _title_hits(job.title, profile.exclude.roles):
+        return "excluded_role"
+    if _title_hits(job.title, profile.exclude.levels):
+        return "excluded_level"
+    if _title_hits(job.title, profile.exclude.title_languages):
+        return "excluded_language"
+    if job.posted_at < now - timedelta(days=max_age_days):
+        return "too_old"
+    if job.id is not None and job.id in sent_ids:
+        return "already_sent"
+    return None

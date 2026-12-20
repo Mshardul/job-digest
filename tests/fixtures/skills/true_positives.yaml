@@ -1,0 +1,13 @@
+- skill: Distributed systems
+  aliases: [distributed computing]
+  text: Experience with distributed systems is required.
+- skill: Go
+  aliases: [golang]
+  case_sensitive: true
+  require_near: [backend, golang, developer]
+  text: Build Go backend services.
+- skill: LLM
+  aliases: [LLMs, AI agents, OpenAI]
+  scope: title_tags
+  text: LLM Engineer
+  field: title

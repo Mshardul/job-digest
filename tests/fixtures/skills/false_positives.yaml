@@ -1,0 +1,11 @@
+- skill: Distributed systems
+  aliases: [distributed computing]
+  text: We are a remote-first distributed team.
+- skill: Go
+  aliases: [golang]
+  case_sensitive: true
+  require_near: [backend, golang, developer]
+  text: Help with go-to-market planning.
+- skill: LLM
+  aliases: [LLMs, AI agents, OpenAI]
+  text: We hire customer support agents.

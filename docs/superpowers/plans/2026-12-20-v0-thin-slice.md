@@ -111,10 +111,10 @@
   - `is_region_eligible(regions: list[str], eligible: list[str]) -> bool`: true when `regions` is empty (unknown) or any region equals an eligible entry or a worldwide alias (`worldwide`, `anywhere`, `global`, `remote`), compared case-insensitively on whole entries.
   - `evaluate_gates(job: Job, profile: Profile, now: datetime, max_age_days: int, sent_ids: set[int]) -> str | None`: returns the first failing gate name (`region`, `excluded_role`, `excluded_level`, `excluded_language`, `too_old`, `already_sent`) or `None`. Title matching is case-insensitive and on whole words; multi-word entries match as phrases. All Himalayas jobs are remote, so there is no remote gate in v0.
 
-- [ ] **Step 1: Write failing tests**: `test_structured_regions_used_first`, `test_empty_structured_list_means_worldwide`, `test_description_keyword_us_only`, `test_unparseable_regions_kept_as_unknown`, `test_us_only_not_eligible_for_india_profile`, `test_us_and_india_eligible`, `test_java_excludes_java_developer_not_javascript`, `test_head_of_level_excluded`, `test_too_old_after_max_age_days`, `test_already_sent_excluded_with_reason`, `test_gate_order_reports_first_failure`.
-- [ ] **Step 2: Run** `uv run pytest tests/unit/processing -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** the three functions with compiled word-boundary regexes (`re.escape`, `\b` edges; for entries with non-word edges such as `C#`, use lookarounds).
-- [ ] **Step 4: Run** `uv run pytest tests/unit/processing -v`. Expected: PASS.
+- [x] **Step 1: Write failing tests**: `test_structured_regions_used_first`, `test_empty_structured_list_means_worldwide`, `test_description_keyword_us_only`, `test_unparseable_regions_kept_as_unknown`, `test_us_only_not_eligible_for_india_profile`, `test_us_and_india_eligible`, `test_java_excludes_java_developer_not_javascript`, `test_head_of_level_excluded`, `test_too_old_after_max_age_days`, `test_already_sent_excluded_with_reason`, `test_gate_order_reports_first_failure`.
+- [x] **Step 2: Run** `uv run pytest tests/unit/processing -v`. Expected: FAIL.
+- [x] **Step 3: Implement** the three functions with compiled word-boundary regexes (`re.escape`, `\b` edges; for entries with non-word edges such as `C#`, use lookarounds).
+- [x] **Step 4: Run** `uv run pytest tests/unit/processing -v`. Expected: PASS.
 
 ### Task 6: Scoring and selection
 
@@ -130,10 +130,10 @@
   - Skills fit: `40 × min(1, Σ weight × factor / skills_saturation)`; factor 1.0 title/tags, 0.5 description, 0.25 inside "nice to have", "bonus" or "preferred" text; each skill once (SPEC §7.2–7.3). Honour `aliases`, `case_sensitive`, `require_near`, `scope`.
   - `select_jobs(candidates: list[tuple[Job, ScoreResult]], profile: Profile, now: datetime, recent_days: int, top_n: int) -> tuple[list[tuple[Job, ScoreResult]], bool]` returning the selected jobs and `thin_day`. Drops `fit < min_fit`; recent bucket first, older jobs only if the recent bucket is below `top_n`; sorted by `score` then newer `posted_at`.
 
-- [ ] **Step 1: Write failing tests** with the spec's values: `test_role_tier_highest_match_wins`, `test_title_with_no_tier_gets_zero_role_points`, `test_skill_location_factors` (title 1.0, description 0.5, nice-to-have 0.25), `test_skill_counts_once`, `test_saturation_caps_skills_fit_at_40`, `test_skills_alone_cannot_reach_min_fit` (role 0, full skills = 40 < 45), `test_go_needs_case_and_backend_context`, `test_vendor_alias_scope_title_tags`, `test_select_prefers_recent_bucket`, `test_select_adds_older_only_when_short`, `test_select_ties_broken_by_newer`, `test_select_thin_day_flag`. `test_skill_fixtures.py` loads both YAML files and asserts every false-positive sentence matches no skill and every true positive matches (seed with "remote-first distributed team", "go-to-market", "customer support agents" as false positives).
-- [ ] **Step 2: Run** `uv run pytest tests/unit/processing -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** with a compiled-pattern cache per profile. Title-tier matching reuses the whole-word helper from Task 5 (move it to `processing/text.py` if both import it).
-- [ ] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
+- [x] **Step 1: Write failing tests** with the spec's values: `test_role_tier_highest_match_wins`, `test_title_with_no_tier_gets_zero_role_points`, `test_skill_location_factors` (title 1.0, description 0.5, nice-to-have 0.25), `test_skill_counts_once`, `test_saturation_caps_skills_fit_at_40`, `test_skills_alone_cannot_reach_min_fit` (role 0, full skills = 40 < 45), `test_go_needs_case_and_backend_context`, `test_vendor_alias_scope_title_tags`, `test_select_prefers_recent_bucket`, `test_select_adds_older_only_when_short`, `test_select_ties_broken_by_newer`, `test_select_thin_day_flag`. `test_skill_fixtures.py` loads both YAML files and asserts every false-positive sentence matches no skill and every true positive matches (seed with "remote-first distributed team", "go-to-market", "customer support agents" as false positives).
+- [x] **Step 2: Run** `uv run pytest tests/unit/processing -v`. Expected: FAIL.
+- [x] **Step 3: Implement** with a compiled-pattern cache per profile. Title-tier matching reuses the whole-word helper from Task 5 (move it to `processing/text.py` if both import it).
+- [x] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
 
 ### Task 7: Renderer and SMTP notifier
 
