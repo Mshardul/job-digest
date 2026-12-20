@@ -147,10 +147,10 @@
 - `CompactRenderer` registered as `compact`, `SmtpNotifier` as `smtp` with `required_env={"SMTP_HOST","SMTP_PORT","SMTP_USERNAME","SMTP_PASSWORD","NOTIFY_TO"}`.
 - `SmtpNotifier.send` uses `smtplib.SMTP(host, port)`, `starttls()`, `login`, and a `multipart/alternative` message (plain text first, then HTML); `From` is `SMTP_USERNAME`.
 
-- [ ] **Step 1: Write failing tests**: `test_subject_with_jobs` (`[Backend Lead] Job Digest — 3 jobs · 20 Dec`), `test_subject_empty_day`, `test_job_lines_follow_spec_layout` (title linked to `apply_url`, `— company · score`, second line with type · seniority · regions or `–` · pay with period · `3d ago` · `via Himalayas`, third line matched skills), `test_thin_day_note_present_only_when_thin`, `test_source_failure_footer`, `test_html_escapes_title_and_company`, `test_non_http_apply_url_rendered_as_plain_text`, `test_age_label_uses_utc_days`; notifier tests with a fake `smtplib.SMTP` object: `test_sends_multipart_with_starttls_and_login`, `test_smtp_error_propagates`.
-- [ ] **Step 2: Run** `uv run pytest tests/unit/renderers tests/unit/notifiers -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** both. Date/time shown in the profile timezone via `zoneinfo`.
-- [ ] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
+- [x] **Step 1: Write failing tests**: `test_subject_with_jobs` (`[Backend Lead] Job Digest — 3 jobs · 20 Dec`), `test_subject_empty_day`, `test_job_lines_follow_spec_layout` (title linked to `apply_url`, `— company · score`, second line with type · seniority · regions or `–` · pay with period · `3d ago` · `via Himalayas`, third line matched skills), `test_thin_day_note_present_only_when_thin`, `test_source_failure_footer`, `test_html_escapes_title_and_company`, `test_non_http_apply_url_rendered_as_plain_text`, `test_age_label_uses_utc_days`; notifier tests with a fake `smtplib.SMTP` object: `test_sends_multipart_with_starttls_and_login`, `test_smtp_error_propagates`.
+- [x] **Step 2: Run** `uv run pytest tests/unit/renderers tests/unit/notifiers -v`. Expected: FAIL.
+- [x] **Step 3: Implement** both. Date/time shown in the profile timezone via `zoneinfo`.
+- [x] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
 
 ### Task 8: Pipeline and CLI
 
@@ -167,10 +167,10 @@
   - Each profile runs in its own try/except; an error is recorded in its `ProfileResult` and the others continue. Outcome is `failed` if every source failed or any send failed, `partial` if any source or profile failed, else `ok`. The funnel records counts only: fetched, new, per-gate excluded, scored, below `min_fit`, selected, sent.
   - CLI: `job-digest run` (enabled profiles, real notifier, exit code 1 unless outcome `ok`), `job-digest dry-run [--profile ID ...]` (all profiles unless named, no notifier, prints each rendered text email to stdout, exits 2 when `GITHUB_ACTIONS=true`), `job-digest validate-profile`. `run` calls `ensure_required_env_vars(collect_required_env(...))` first, migrates the database, then runs.
 
-- [ ] **Step 1: Write failing tests** with in-memory SQLite, a fake source returning fixture jobs, a fake notifier and a fixed `now`: `test_second_run_sends_no_repeats`, `test_failed_send_marks_nothing_sent`, `test_profiles_have_independent_sent_history`, `test_one_profile_error_does_not_stop_others`, `test_all_sources_failed_gives_failed_outcome`, `test_source_failure_footer_passed_to_renderer`, `test_empty_day_still_sends_no_matches_email`, `test_only_enabled_profiles_sent_by_run`, `test_dry_run_sends_nothing_and_returns_previews`; `test_dry_run_refuses_in_github_actions`, `test_run_stops_naming_missing_env_vars`; `test_logs_contain_no_job_or_profile_content` (capture logs through `setup_logging`, assert no title, company, skill name or address appears).
-- [ ] **Step 2: Run** `uv run pytest tests/unit -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** `run_pipeline` and the CLI wiring; build the source with `is_known=lambda sid: storage.get_job("himalayas", sid) is not None`. Migrate with Alembic (`schema.ensure_schema`) on start. Add one structured log line per step with counts.
-- [ ] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
+- [x] **Step 1: Write failing tests** with in-memory SQLite, a fake source returning fixture jobs, a fake notifier and a fixed `now`: `test_second_run_sends_no_repeats`, `test_failed_send_marks_nothing_sent`, `test_profiles_have_independent_sent_history`, `test_one_profile_error_does_not_stop_others`, `test_all_sources_failed_gives_failed_outcome`, `test_source_failure_footer_passed_to_renderer`, `test_empty_day_still_sends_no_matches_email`, `test_only_enabled_profiles_sent_by_run`, `test_dry_run_sends_nothing_and_returns_previews`; `test_dry_run_refuses_in_github_actions`, `test_run_stops_naming_missing_env_vars`; `test_logs_contain_no_job_or_profile_content` (capture logs through `setup_logging`, assert no title, company, skill name or address appears).
+- [x] **Step 2: Run** `uv run pytest tests/unit -v`. Expected: FAIL.
+- [x] **Step 3: Implement** `run_pipeline` and the CLI wiring; build the source with `is_known=lambda sid: storage.get_job("himalayas", sid) is not None`. Migrate with Alembic (`schema.ensure_schema`) on start. Add one structured log line per step with counts.
+- [x] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
 
 ### Task 9: Workflow, deployment and first live run
 
