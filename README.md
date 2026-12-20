@@ -4,10 +4,10 @@ Job Digest reads public remote-job boards every morning, filters out what you ca
 
 - **Remote only**, filtered to the regions you can work from.
 - **Never repeats** a job it has already sent you.
-- **Free to run**: GitHub Actions, a free Turso database and your own email account.
+- **Free to run**: GitHub Actions, a free Neon Postgres database and your own email account.
 - **Private by design**: the repository holds code only. Your credentials, profile and job history live in your own secrets and database.
 
-> **Status:** in development. The documents in `docs/` describe the target system; the code is built milestone by milestone as described in [docs/PLAN.md](docs/PLAN.md).
+> **Status:** in development. The documents in `docs/` describe the target system; the code is built in small working increments, starting with a thin slice, as described in [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -53,7 +53,7 @@ job-digest/
 └── profile.example.yaml    # sample profile with neutral values
 ```
 
-Only the documentation and examples exist yet; code, tests and workflows arrive milestone by milestone ([docs/PLAN.md](docs/PLAN.md)). The full file-by-file layout is in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-repository-layout).
+The codebase grows in small working increments ([docs/PLAN.md](docs/PLAN.md)). The full file-by-file layout is in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-repository-layout).
 
 Files never committed (blocked by `.gitignore` and a pre-commit hook): `.env`, `profile.yaml`, `*.db`, `*.sqlite`, `*.sqlite3`.
 
@@ -76,7 +76,7 @@ uv run pre-commit install
 
 ### 2. Create a database
 
-Create a free [Turso](https://turso.tech) database and note its URL and an auth token. For local runs you can skip this and use a SQLite file.
+Create a free [Neon](https://neon.com) Postgres project and copy its connection string; change its scheme from `postgresql://` to `postgresql+psycopg://`. For local runs you can skip this and use a SQLite file.
 
 ### 3. Set up email
 
@@ -117,8 +117,7 @@ In your fork: **Settings → Secrets and variables → Actions → New repositor
 
 | ☐ | Secret | Required | Value |
 |---|---|---|---|
-| ☐ | `DATABASE_URL` | Yes | Your Turso database URL |
-| ☐ | `TURSO_AUTH_TOKEN` | Yes (Turso) | Your Turso auth token |
+| ☐ | `DATABASE_URL` | Yes | Your Neon connection string (`postgresql+psycopg://...`) |
 | ☐ | `SMTP_HOST` | Yes | e.g. `smtp.gmail.com` |
 | ☐ | `SMTP_PORT` | Yes | e.g. `587` |
 | ☐ | `SMTP_USERNAME` | Yes | Your email address |
@@ -137,7 +136,7 @@ In **Settings → Code security**, enable secret scanning with push protection, 
 
 GitHub disables scheduled workflows on forks. Open the **Actions** tab, enable workflows, then run **digest** once by hand (**Run workflow**) to check everything works.
 
-The digest runs daily at **7:45 AM IST** (`15 2 * * *` in UTC). To change the time, edit the `cron` line in `.github/workflows/digest.yml`. GitHub may start scheduled runs a little late.
+The digest runs daily at **02:15 UTC** (`15 2 * * *`). To change the time, edit the `cron` line in `.github/workflows/digest.yml`. GitHub may start scheduled runs a little late.
 
 GitHub also disables schedules on public repositories after 60 days without activity; `keepalive.yml` prevents that.
 
@@ -167,9 +166,9 @@ Details: [docs/ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-configuration).
 
 ## Using another database or notifier
 
-Sources, storage, notifiers and renderers are adapters behind small interfaces. This repository ships the ones its owner uses: four job boards, SQLAlchemy storage (SQLite and Turso) and SMTP email.
+Sources, storage, notifiers and renderers are adapters behind small interfaces. This repository ships the ones it is built with: four job boards, SQLAlchemy storage (SQLite and Postgres) and SMTP email.
 
-- **Another database:** storage uses SQLAlchemy with portable types and no dialect-specific SQL, so pointing `DATABASE_URL` at, for example, Postgres should work. Only SQLite and Turso are tested here; add tests in your fork for anything else.
+- **Another database:** storage uses SQLAlchemy with portable types and no dialect-specific SQL, so pointing `DATABASE_URL` at another SQLAlchemy-supported database should work. Only SQLite and Postgres are tested here; add tests in your fork for anything else.
 - **Another notifier, source or renderer:** implement the protocol in the matching package, declare its required environment variables, and register it. See [docs/ARCHITECTURE.md §3.2](docs/ARCHITECTURE.md#32-adding-an-adapter).
 
 ## Development

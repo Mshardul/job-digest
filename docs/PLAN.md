@@ -1,15 +1,54 @@
 # Job Digest — Implementation Plan
 
-Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [ARCHITECTURE.md](ARCHITECTURE.md). The owner reviews each milestone as one pull request. Each milestone below states what is built, what is verified, and what the owner reviews before merging.
+Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Work ships in small, working increments that you review before they are committed. The thin slice (v0) comes first; the milestones after it are the roadmap and are pulled in as needed.
 
-## Order
+---
+
+## Thin slice (v0) — first deployment
+
+**Goal:** a real digest email in your inbox from a scheduled GitHub Actions run, built from Himalayas jobs only, never repeating a job. Everything else in this plan stays on the roadmap and is added in later increments.
+
+**Included**
+
+| Area | v0 |
+|---|---|
+| Source | Himalayas only, one page per query, default queries from SPEC §4 |
+| Storage | SQLAlchemy; SQLite locally, Neon Postgres in production; jobs, evaluations, sent history, runs |
+| Gates | remote, region eligible (structured field first, then keywords; unknown is kept), excluded title roles, levels and languages, age ≤ 30 days, never sent before |
+| Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; fixed `min_fit` taken from the profile |
+| Selection | top 10 by score, newest first on ties, recent bucket first |
+| Email | one plain compact list over Gmail SMTP; thin-day and empty-day notes |
+| Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the README checklist |
+
+**Deferred** (stays in scope for v1): the other three sources, cross-source dedupe, closed-job detection, the completeness component and the other-language penalty, score-breakdown commands (`explain`, `funnel`), operator alerts, retention, keepalive, email template polish, calibration.
+
+**Increments** (each one runs, passes the checks in AGENTS.md, and is reviewed by you before it is committed):
+
+1. **Foundations.** Commit the existing skeleton; add the `psycopg` dependency, a Postgres service container in CI and a Postgres storage test; neutral documentation as agreed.
+2. **Profile.** A local `profile.yaml` built from your data and checked with `validate-profile`.
+3. **Himalayas.** Shared HTTP client (User-Agent, delay, backoff), adapter, normalization, recorded sanitized fixtures; a manual trial call to settle the `q` AND/OR behaviour; jobs stored locally.
+4. **Gates and scoring.** The v0 gates, role and skills fit, selection; local `dry-run` prints the would-be email with scores. Tune `min_fit` on real data here.
+5. **Email.** Renderer and SMTP notifier; a manual send to your own inbox; sent history recorded so nothing repeats.
+6. **Deploy.** `digest.yml`, GitHub secrets, Neon database, one manual workflow run, then the daily schedule.
+
+**Done when:** the scheduled run sends an email to your inbox, the next day's run sends no repeats, and no workflow log shows job content or addresses.
+
+**Risks to watch**
+- The Himalayas response shape is unverified until increment 3; the adapter follows what the trial call shows, not the documentation.
+- Region parsing will be rough; unknown regions are kept, so the first digests may include jobs you cannot take.
+- `min_fit` is uncalibrated at first; expect a noisy first week.
+- The first emails may land in spam; GitHub may start the scheduled run late.
+
+---
+
+## Roadmap order (after the thin slice)
 
 ```
 1 Skeleton ─► 2 Himalayas end-to-end ─┬─► 3 Jobicy, RemoteOK, WWR ─┐
                                       └─► 4 Dedupe/closed ─► 5 Gates ┴─► 6 Scoring ─► 7 Email ─► 8 Automation
 ```
 
-After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job Digest runs for a few days for the owner alone before friends are added.
+After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job Digest runs for a few days for you alone before friends are added.
 
 ---
 
@@ -26,7 +65,7 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 - Startup check of each adapter's required environment variables.
 - Log masking filter and the leak test.
 - SQLAlchemy models (`jobs`, `job_evaluations`, `sent_history`, `runs`) with `user_id`; first Alembic migration; auto-migrate on start; connection retry and `db.warmup_on_start`.
-- Confirm the Turso SQLAlchemy driver; CI runs storage tests against SQLite and a local libSQL server.
+- Storage runs on SQLite locally and Neon Postgres (`psycopg`) in production; CI runs storage tests against SQLite and a Postgres service container.
 - `.env.example`, `profile.example.yaml` (neutral values).
 
 **Review:** the schema, above all.
@@ -90,20 +129,20 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 
 **Decide:** the exact email template (SPEC §9.3) — compare a few variants.
 
-**Verify:** manual sends to the owner's own inbox; check spam placement.
+**Verify:** manual sends to your own inbox; check spam placement.
 
 ## Milestone 8 — Automation
 
 **Build**
-- `digest.yml`: daily cron at 7:45 AM IST, `validate-profile` first, every secret from the README checklist wired in, minimal permissions. A test fails if a variable in `.env.example` is missing from the workflow's `env` block.
+- `digest.yml`: daily cron (default 02:15 UTC), `validate-profile` first, every secret from the README checklist wired in, minimal permissions. A test fails if a variable in `.env.example` is missing from the workflow's `env` block.
 - Retention: strip descriptions after ~90 days.
 - `keepalive.yml`, after verifying the current keepalive mechanism.
 - Silent-source detection (zero jobs for 2–3 runs) feeding alerts.
 - README setup steps checked end to end on a fresh fork.
 
-**Verify:** GitHub's failed-workflow notifications reach the owner.
+**Verify:** GitHub's failed-workflow notifications reach you.
 
-**Then:** run for a few days for the owner only, then add friends.
+**Then:** run for a few days for you only, then add friends.
 
 ---
 

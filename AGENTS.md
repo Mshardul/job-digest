@@ -13,11 +13,11 @@ Read the relevant sections before writing code. If code and spec disagree, the s
 
 ## Rules
 
-1. **Work from the spec.** Do not add features, sources, settings or dependencies the spec does not call for.
-2. **Ask before deviating.** If the spec is unclear, wrong, or impossible to follow, stop and ask the owner. Do not guess and do not silently work around it. Once a change is agreed, update the spec in the same pull request.
-3. **One pull request per milestone.** Keep each PR to the scope of its milestone in PLAN.md, and describe in the PR what the owner should review.
+1. **Work from the spec.** Do not add features, sources, settings or dependencies the spec does not call for; if a feature is wanted, add it to the spec first.
+2. **Ask before deviating.** If the spec is unclear, wrong, or impossible to follow, stop and ask the user. Do not guess and do not silently work around it. Once a change is agreed, update the spec in the same pull request.
+3. **Ship in small working increments.** Each PR is a thin slice that runs end to end; features are added as we go. Update SPEC and PLAN in the same PR as the change, and describe in the PR what the user should review.
 4. **No live API calls in tests.** Tests use recorded fixtures under `tests/fixtures/`. Trial calls against real APIs (for example the AND/OR checks) are done manually and their findings written into the PR.
-5. **Never commit private data.** No `.env`, `profile.yaml`, database files, real job listings, or real email addresses. Fixtures are sanitized. Example files use neutral sample values, never the owner's profile.
+5. **Never commit private data.** No `.env`, `profile.yaml`, database files, real job listings, or real email addresses. Fixtures are sanitized. Example files use neutral sample values, never a real profile.
 6. **Never log content.** Logs carry counts only. All logging goes through the masking filter. Commands that print job content must refuse to run in GitHub Actions.
 7. **Keep it free.** No dependency or service that needs payment.
 8. **Keep ports clean.** The pipeline depends only on the `Source`, `Storage`, `Notifier` and `Renderer` protocols. Database code stays portable: no dialect-specific SQL; schema changes go through Alembic migrations.
@@ -40,4 +40,4 @@ All must pass.
 - Python 3.12, type hints everywhere, mypy clean.
 - pydantic models for configuration and normalized jobs.
 - httpx for HTTP, feedparser for RSS.
-- Tests mirror the source layout under `tests/unit/`; database and libSQL tests live under `tests/integration/`.
+- Tests mirror the source layout under `tests/unit/`; database and Postgres tests live under `tests/integration/`.

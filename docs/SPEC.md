@@ -20,9 +20,9 @@ The goal is a list short enough to read over coffee: at most ten jobs a day, nev
 ### 2.1 In scope for v1
 
 - Remote jobs only, and only jobs open to the profile's eligible regions (or whose eligibility cannot be determined; see §6.2).
-- One user: the repository owner. The data model carries a `user_id` from day one so more users can be added without a schema rewrite.
+- One user: whoever runs the repository. The data model carries a `user_id` from day one so more users can be added without a schema rewrite.
 - Four public sources: Himalayas, Jobicy, RemoteOK and We Work Remotely (§4).
-- One compact daily email, sent around 7:45 AM IST.
+- One compact daily email, sent in the morning of the profile's timezone.
 - Every fetched job is stored with its status and score, so past decisions can be inspected.
 - Zero cost: every component runs on a free tier.
 
@@ -40,11 +40,15 @@ These are tracked in the backlog in [PLAN.md](PLAN.md).
 
 ### 2.3 Audience over time
 
-1. **v1:** the owner only.
+1. **v1:** a single user (you).
 2. **Next:** a few friends, each receiving their own separate email.
 3. **Long term:** a configurable newsletter where each person sets their own domain, skills, roles and weights.
 
 Until the newsletter exists, anyone else can run Job Digest by forking the repository and supplying their own credentials and profile (see the README).
+
+### 2.4 First deployment (v0)
+
+The first deployment implements a thin slice of this spec: one source (Himalayas), the gates and scoring needed to pick a useful ten, an email, and the daily schedule. What it includes and defers is listed in [PLAN.md](PLAN.md#thin-slice-v0--first-deployment). Everything deferred stays in scope for v1 and is added in later increments.
 
 ## 3. Daily pipeline
 
@@ -82,7 +86,7 @@ The queries live in configuration, so adjusting them is a config change, not a c
 
 - Whether a multi-word Himalayas `q` means AND or OR.
 - Whether a multi-tag RemoteOK filter (`python,golang`) means AND or OR.
-- What Himalayas does with a `country=India` filter, and whether it is worth using.
+- What Himalayas does with a `country` filter for the profile's country, and whether it is worth using.
 
 ### 4.2 Pagination
 
@@ -146,7 +150,7 @@ Per-user results of evaluation (status, score, matched skills, exclusion reason,
 
 - Lowercase.
 - Expand abbreviations: `Sr.` / `Sr` → `senior`, `Jr.` → `junior`, `Eng.` → `engineer`, and similar.
-- Strip location and remote suffixes such as `(Remote)`, `– India`, `- Remote, APAC`.
+- Strip location and remote suffixes such as `(Remote)`, `– Germany`, `- Remote, APAC`.
 - Ignore punctuation and collapse whitespace.
 
 ### 5.3 Seniority
@@ -287,9 +291,9 @@ Selected jobs become `sent`. Jobs that passed the gates but were not selected be
 
 ### 9.1 Delivery
 
-- One email per day, around 7:45 AM IST (02:15 UTC; GitHub may start scheduled runs late).
+- One email per day, in the morning of the profile's timezone. The schedule is one cron line in UTC (default 02:15 UTC); GitHub may start scheduled runs late.
 - One separate email per recipient; recipients never see each other's addresses.
-- Sent over SMTP. A simple setup sends from the owner's own Gmail to the owner's own address with an app password (see ARCHITECTURE.md).
+- Sent over SMTP. A simple setup sends from your own Gmail to your own address with an app password (see ARCHITECTURE.md).
 
 ### 9.2 Content
 
@@ -326,7 +330,7 @@ The exact template (subject wording, HTML vs. plain-text styling, the thin-day a
 
 ### 9.4 Time display
 
-Everything is stored in UTC and converted to the profile's timezone (`Asia/Kolkata` for the owner) only when rendering.
+Everything is stored in UTC and converted to the profile's timezone (for example `Europe/Berlin`) only when rendering.
 
 ## 10. Storage
 
@@ -395,8 +399,8 @@ Further read-only commands for querying stored data are added as needed, for exa
 
 | Question | Settled in |
 |---|---|
-| AND/OR semantics of Himalayas and RemoteOK queries; Himalayas `country=India` | Milestones 2–3 |
-| Turso driver for SQLAlchemy | Milestone 1 |
+| AND/OR semantics of Himalayas and RemoteOK queries; Himalayas `country` filter | Milestones 2–3 |
+| Production database and its SQLAlchemy driver | Settled: Neon Postgres with `psycopg` (ARCHITECTURE §5) |
 | Share of jobs with unknown regions | Milestone 5 |
 | `min_fit` and `skills_saturation` values | Milestone 6 |
 | Skill-matching false positives (fixture set) | Milestone 6 |
