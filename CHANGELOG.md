@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Himalayas source adapter, shared HTTP client with a 2-second delay, and title/company normalization.
 - Region parsing, per-profile gates, role and skills scoring, and top-10 selection.
 - Compact email renderer, SMTP notifier, daily pipeline, and `run` / `dry-run` commands.
+- Daily `digest.yml` workflow with manual dispatch.
 
 ### Changed
 - First deployment (v0) now includes multiple profiles, not a single search.

@@ -58,6 +58,10 @@ Expect `true`, every status `enabled`, and `"default_workflow_permissions":"read
 
 ---
 
+## Daily digest workflow
+
+After secrets are set, open **Actions → digest → Run workflow**. The scheduled run is `15 2 * * *` (02:15 UTC). Logs must show counts only.
+
 ## Planned sections
 
 - Fork, configure and run your own copy (today: README, "Run your own copy").

@@ -179,9 +179,9 @@
 - Test: `tests/unit/test_workflow_env.py`
 - Modify: `README.md`, `docs/HOWTO.md`, `docs/PLAN.md`, `CHANGELOG.md`
 
-- [ ] **Step 1: Write failing test** `test_every_env_example_variable_is_wired_in_digest_workflow`: every non-commented variable in `.env.example` (except `DATABASE_URL`'s local default being overridden) appears in the `env:` block of `digest.yml`, and `JOB_DIGEST_PROFILE` is present.
-- [ ] **Step 2: Write `digest.yml`**: triggers `schedule: cron "15 2 * * *"` and `workflow_dispatch`; `permissions: contents: read`; actions pinned by commit SHA as in `ci.yml`; `persist-credentials: false`; steps: checkout, install deps, `job-digest validate-profile`, `job-digest run`; `env` from secrets (`DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `NOTIFY_TO`, `ALERT_TO`, `JOB_DIGEST_PROFILE`). Verify with `zizmor` if installed.
-- [ ] **Step 3: Run** `uv run pytest -q`. Expected: PASS.
+- [x] **Step 1: Write failing test** `test_every_env_example_variable_is_wired_in_digest_workflow`: every non-commented variable in `.env.example` (except `DATABASE_URL`'s local default being overridden) appears in the `env:` block of `digest.yml`, and `JOB_DIGEST_PROFILE` is present.
+- [x] **Step 2: Write `digest.yml`**: triggers `schedule: cron "15 2 * * *"` and `workflow_dispatch`; `permissions: contents: read`; actions pinned by commit SHA as in `ci.yml`; `persist-credentials: false`; steps: checkout, install deps, `job-digest validate-profile`, `job-digest run`; `env` from secrets (`DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `NOTIFY_TO`, `ALERT_TO`, `JOB_DIGEST_PROFILE`). Verify with `zizmor` if installed. `zizmor` was not installed locally.
+- [x] **Step 3: Run** `uv run pytest -q`. Expected: PASS.
 - [ ] **Step 4: Guide the user through setup (manual, user acts):** create a Neon project and copy its connection string with the scheme changed to `postgresql+psycopg://`; create a Gmail app password (2-Step Verification required); add the secrets in the repository's **Settings → Secrets and variables → Actions**; paste the contents of local `profile.yaml` into `JOB_DIGEST_PROFILE` with only the profiles to go live set `enabled: true`; run the **digest** workflow by hand. Expected: one email per enabled profile, and a log showing counts only.
 - [ ] **Step 5: Confirm the next day's scheduled run** sends no repeated jobs and no job content or addresses appear in the public logs.
 
