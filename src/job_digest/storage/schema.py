@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
@@ -11,6 +12,18 @@ from alembic.config import Config
 from job_digest.storage.connection import create_engine_with_retry
 
 logger = logging.getLogger(__name__)
+
+
+def alembic_ini_path() -> Path:
+    cwd_ini = Path.cwd() / "alembic.ini"
+    if cwd_ini.is_file():
+        return cwd_ini
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = parent / "alembic.ini"
+        if candidate.is_file() and (parent / "migrations").is_dir():
+            return candidate
+    raise RuntimeError("alembic.ini not found")
 
 
 def ensure_schema(database_url: str | None = None) -> None:
@@ -21,7 +34,7 @@ def ensure_schema(database_url: str | None = None) -> None:
 
     engine = create_engine_with_retry(database_url)
     try:
-        alembic_cfg = Config("alembic.ini")
+        alembic_cfg = Config(str(alembic_ini_path()))
         alembic_cfg.set_main_option("sqlalchemy.url", database_url)
         logger.info("applying migrations")
         command.upgrade(alembic_cfg, "head")

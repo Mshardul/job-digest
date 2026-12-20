@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import random
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -18,23 +19,33 @@ from job_digest.config.env import (
     collect_required_env,
     ensure_required_env_vars,
 )
+from job_digest.config.local_env import load_local_config
 from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 from job_digest.pipeline import run_pipeline
 from job_digest.redaction import setup_logging
-from job_digest.sources.http import HttpClient
+from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="job-digest", description="Job Digest")
-    subparsers = parser.add_subparsers(dest="command")
-    subparsers.add_parser("run", help="Run the full daily pipeline")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("run", help="Fetch, then send for every enabled profile")
     dry_run = subparsers.add_parser(
         "dry-run",
-        help="Run everything except sending; prints the email with scores",
+        help="Fetch, then print emails without sending",
     )
     dry_run.add_argument("--profile", action="append", dest="profiles")
+    fetch = subparsers.add_parser("fetch", help="Fetch listings and store them")
+    fetch.add_argument("--profile", action="append", dest="profiles")
+    fetch.add_argument("--enabled", action="store_true")
+    preview = subparsers.add_parser(
+        "preview",
+        help="Evaluate stored jobs and print emails without sending",
+    )
+    preview.add_argument("--profile", action="append", dest="profiles")
+    subparsers.add_parser("send", help="Evaluate stored jobs and send enabled profiles")
     subparsers.add_parser("validate-profile", help="Check the profile for errors")
     return parser
 
@@ -48,6 +59,16 @@ def _load_profiles_for_logging() -> list[Profile] | None:
 
 def _cmd_validate_profile() -> int:
     errors, warnings = validate_profile()
+    in_actions = os.getenv("GITHUB_ACTIONS") == "true"
+    if in_actions:
+        if warnings:
+            print(f"{len(warnings)} warnings", file=sys.stderr)
+        if errors:
+            print("Profile is invalid.", file=sys.stderr)
+            print(f"{len(errors)} errors", file=sys.stderr)
+            return 1
+        print("Profile is valid.")
+        return 0
     for warning in warnings:
         print(f"Warning: {warning}", file=sys.stderr)
     for error in errors:
@@ -67,19 +88,28 @@ def _enabled_source_names(settings: Settings) -> list[str]:
 
 
 def _previous_fetch_incomplete(store: storage_pkg.SQLAlchemyStore) -> bool:
+    from job_digest.pipeline import latest_fetch_run
+
     recent = list(store.get_recent_runs(1))
-    if not recent:
+    if recent and recent[0].outcome == "running":
+        return True
+    last = latest_fetch_run(store)
+    if last is None:
         return False
-    last = recent[0]
-    return last.outcome == "running" or not last.funnel.get("fetch_complete", 1)
+    return not last.funnel.get("fetch_complete", 1)
+
+
+def _himalayas_client(counter: RequestCounter) -> HttpClient:
+    return HttpClient(
+        user_agent="JobDigest/0.1 (+https://github.com/Mshardul/job-digest)",
+        delay_seconds=lambda: random.uniform(1.0, 2.0),
+        request_counter=counter,
+    )
 
 
 def _build_sources(
     settings: Settings, store: storage_pkg.SQLAlchemyStore
 ) -> list[sources.Source]:
-    client = HttpClient(
-        user_agent="JobDigest/0.1 (+https://github.com/Mshardul/job-digest)"
-    )
     built: list[sources.Source] = []
     resume = _previous_fetch_incomplete(store)
     known_ids = set() if resume else store.known_source_job_ids("himalayas")
@@ -90,19 +120,35 @@ def _build_sources(
     for name in _enabled_source_names(settings):
         if name != "himalayas":
             continue
+        counter = RequestCounter()
+
+        def make_client(counter: RequestCounter = counter) -> HttpClient:
+            return _himalayas_client(counter)
+
         built.append(
             sources.HimalayasSource(
-                client=client,
+                client=None,
+                client_factory=make_client,
                 is_known=is_known,
                 now=lambda: datetime.now(UTC),
+                max_workers=3,
             )
         )
     return built
 
 
-def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
-    if dry_run and os.getenv("GITHUB_ACTIONS") == "true":
-        print("dry-run refuses to run in GitHub Actions", file=sys.stderr)
+def _run_command(
+    *,
+    fetch: bool,
+    evaluate: bool,
+    send: bool,
+    print_preview: bool,
+    enabled_only: bool,
+    profile_ids: list[str] | None,
+    refuse_in_actions: str | None = None,
+) -> int:
+    if refuse_in_actions and os.getenv("GITHUB_ACTIONS") == "true":
+        print(f"{refuse_in_actions} refuses to run in GitHub Actions", file=sys.stderr)
         return 2
 
     settings = Settings.from_env()
@@ -110,10 +156,10 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
     required = collect_required_env(
         source_names,
         "sqlalchemy",
-        [] if dry_run else ["smtp"],
+        ["smtp"] if send else [],
         "compact",
     )
-    if dry_run:
+    if not send:
         required.discard("SMTP_HOST")
         required.discard("SMTP_PORT")
         required.discard("SMTP_USERNAME")
@@ -126,33 +172,51 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    if dry_run:
-        if profile_ids:
-            profiles = [profile for profile in profiles if profile.id in profile_ids]
-    else:
+    if profile_ids:
+        known = {profile.id for profile in profiles}
+        missing = [profile_id for profile_id in profile_ids if profile_id not in known]
+        if missing:
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                print("Unknown profile id.", file=sys.stderr)
+            else:
+                print(
+                    "Unknown profile id: " + ", ".join(missing),
+                    file=sys.stderr,
+                )
+            return 1
+        profiles = [profile for profile in profiles if profile.id in profile_ids]
+    elif enabled_only:
         profiles = [profile for profile in profiles if profile.enabled]
 
     logger = logging.getLogger(__name__)
     logger.info("migrating database")
-    ensure_schema()
-    setup_logging(_load_profiles_for_logging())
-    logger.info("opening database")
-    store = storage_pkg.SQLAlchemyStore(settings)
+    try:
+        ensure_schema()
+        setup_logging(_load_profiles_for_logging())
+        logger.info("opening database")
+        store = storage_pkg.SQLAlchemyStore(settings)
+    except Exception as exc:
+        logger.error("pipeline failed: %s", exc.__class__.__name__)
+        return 1
     setup_logging(_load_profiles_for_logging())
     logger.info("database ready")
     renderer = renderers.CompactRenderer()
-    notifier = None if dry_run else notifiers.SmtpNotifier()
+    notifier = notifiers.SmtpNotifier() if send else None
     notify_to = os.getenv("NOTIFY_TO", "")
+    built_sources: list[sources.Source] = []
     try:
+        built_sources = _build_sources(settings, store) if fetch else []
         summary = run_pipeline(
             settings,
             profiles,
             store,
-            _build_sources(settings, store),
+            built_sources,
             renderer,
             notifier,
             datetime.now(UTC),
             notify_to,
+            fetch=fetch,
+            evaluate=evaluate,
         )
     except Exception as exc:
         logger.error("pipeline failed: %s", exc.__class__.__name__)
@@ -160,6 +224,11 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
             logger.error("database rejected a stored value; schema may be too narrow")
         return 1
     finally:
+        for source in built_sources:
+            client = getattr(source, "_client", None)
+            close = getattr(client, "close", None)
+            if callable(close):
+                close()
         store.close()
 
     if summary.store_failures:
@@ -171,7 +240,7 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
                     f"{failure.source_job_id}: {failure.reason}"
                 )
 
-    if dry_run:
+    if print_preview:
         for result in summary.per_profile.values():
             if result.preview is not None:
                 print(result.preview.subject)
@@ -180,6 +249,8 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if os.getenv("PYTEST_CURRENT_TEST") is None:
+        load_local_config()
     profiles = _load_profiles_for_logging()
     setup_logging(profiles)
 
@@ -188,9 +259,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "validate-profile":
         return _cmd_validate_profile()
     if args.command == "run":
-        return _run_command(dry_run=False, profile_ids=None)
+        return _run_command(
+            fetch=True,
+            evaluate=True,
+            send=True,
+            print_preview=False,
+            enabled_only=True,
+            profile_ids=None,
+        )
     if args.command == "dry-run":
-        return _run_command(dry_run=True, profile_ids=args.profiles)
-    logger = logging.getLogger(__name__)
-    logger.info("Command %s not yet implemented", args.command)
-    return 0
+        return _run_command(
+            fetch=True,
+            evaluate=True,
+            send=False,
+            print_preview=True,
+            enabled_only=False,
+            profile_ids=args.profiles,
+            refuse_in_actions="dry-run",
+        )
+    if args.command == "fetch":
+        return _run_command(
+            fetch=True,
+            evaluate=False,
+            send=False,
+            print_preview=False,
+            enabled_only=args.enabled,
+            profile_ids=args.profiles,
+        )
+    if args.command == "preview":
+        return _run_command(
+            fetch=False,
+            evaluate=True,
+            send=False,
+            print_preview=True,
+            enabled_only=False,
+            profile_ids=args.profiles,
+            refuse_in_actions="preview",
+        )
+    if args.command == "send":
+        return _run_command(
+            fetch=False,
+            evaluate=True,
+            send=True,
+            print_preview=False,
+            enabled_only=True,
+            profile_ids=None,
+        )
+    parser.error("a command is required")
+    return 2

@@ -57,6 +57,42 @@ def test_skill_location_factors() -> None:
     assert nice_match.factor == 0.25
 
 
+def test_nice_to_have_factor_uses_match_span() -> None:
+    profile = make_profile()
+    required = make_job(
+        title="Backend Engineer",
+        title_normalized="backend engineer",
+        tags=[],
+        description="You will write Python services. Kubernetes is a bonus.",
+    )
+    later = make_job(
+        title="Backend Engineer",
+        title_normalized="backend engineer",
+        tags=[],
+        description="Required: Go. Nice to have: Python.",
+    )
+    required_match = next(
+        s for s in score_job(required, profile).skills if s.name == "Python"
+    )
+    later_match = next(
+        s for s in score_job(later, profile).skills if s.name == "Python"
+    )
+    assert required_match.factor == 0.5
+    assert later_match.factor == 0.25
+
+
+def test_required_skill_after_nice_to_have_sentence_keeps_description_factor() -> None:
+    profile = make_profile()
+    job = make_job(
+        title="Backend Engineer",
+        title_normalized="backend engineer",
+        tags=[],
+        description="Nice to have: snacks. Required: Python and Redis.",
+    )
+    match = next(s for s in score_job(job, profile).skills if s.name == "Python")
+    assert match.factor == 0.5
+
+
 def test_skill_counts_once() -> None:
     profile = make_profile()
     job = make_job(

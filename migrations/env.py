@@ -16,7 +16,7 @@ from job_digest.storage.tables import Base
 
 config = context.config
 
-if config.config_file_name is not None:
+if config.config_file_name is not None and not logging.getLogger().handlers:
     # Keep application INFO logs visible after Alembic reconfigures logging.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
     logging.getLogger().setLevel(logging.INFO)

@@ -26,6 +26,7 @@ from job_digest.storage.schema import ensure_schema
 from job_digest.storage.tables import (
     JobEvaluationTable,
     JobTable,
+    ProfileJobMatchTable,
     RunTable,
     SentHistoryTable,
     utc_now,
@@ -106,56 +107,187 @@ class SQLAlchemyStore:
             return self._row_to_job(row)
 
     def get_jobs_for_evaluation(
-        self, user_id: str, profile_id: str, since: datetime, max_age_days: int
+        self, user_id: str, profile_id: str, since: datetime
     ) -> Iterable[Job]:
+        with session_scope(self._engine) as session:  # type: Session
+            linked = session.execute(
+                select(ProfileJobMatchTable.job_id).where(
+                    ProfileJobMatchTable.user_id == user_id,
+                    ProfileJobMatchTable.profile_id == profile_id,
+                )
+            ).first()
+            query = select(JobTable).where(JobTable.posted_at >= since)
+            if linked is not None:
+                query = query.join(
+                    ProfileJobMatchTable,
+                    ProfileJobMatchTable.job_id == JobTable.id,
+                ).where(
+                    ProfileJobMatchTable.user_id == user_id,
+                    ProfileJobMatchTable.profile_id == profile_id,
+                )
+            rows = session.execute(query).scalars().all()
+            return [self._row_to_job(row) for row in rows]
+
+    def job_ids_by_source_ids(
+        self, source: str, source_job_ids: Iterable[str]
+    ) -> dict[str, int]:
+        ids = list(source_job_ids)
+        if not ids:
+            return {}
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(JobTable.source_job_id, JobTable.id).where(
+                    JobTable.source == source,
+                    JobTable.source_job_id.in_(ids),
+                )
+            ).all()
+            return {source_job_id: job_id for source_job_id, job_id in rows}
+
+    def link_profile_jobs(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_ids: Iterable[int],
+        seen_at: datetime,
+    ) -> None:
+        ids = list(job_ids)
+        if not ids:
+            return
         with session_scope(self._engine) as session:  # type: Session
             rows = (
                 session.execute(
-                    select(JobTable).where(
-                        JobTable.posted_at >= since,
+                    select(ProfileJobMatchTable).where(
+                        ProfileJobMatchTable.user_id == user_id,
+                        ProfileJobMatchTable.profile_id == profile_id,
+                        ProfileJobMatchTable.job_id.in_(ids),
                     )
                 )
                 .scalars()
                 .all()
             )
-            return [self._row_to_job(row) for row in rows]
+            existing = {row.job_id: row for row in rows}
+            for job_id in ids:
+                row = existing.get(job_id)
+                if row is None:
+                    session.add(
+                        ProfileJobMatchTable(
+                            user_id=user_id,
+                            profile_id=profile_id,
+                            job_id=job_id,
+                            last_seen_at=seen_at,
+                        )
+                    )
+                else:
+                    row.last_seen_at = seen_at
+
+    def profile_job_match(
+        self, user_id: str, profile_id: str, job_id: int
+    ) -> tuple[int | None, str | None]:
+        with session_scope(self._engine) as session:  # type: Session
+            row = session.execute(
+                select(ProfileJobMatchTable).where(
+                    ProfileJobMatchTable.user_id == user_id,
+                    ProfileJobMatchTable.profile_id == profile_id,
+                    ProfileJobMatchTable.job_id == job_id,
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return None, None
+            return row.profile_version, row.job_fingerprint
+
+    def profile_job_matches(
+        self, user_id: str, profile_id: str, job_ids: Iterable[int]
+    ) -> dict[int, tuple[int | None, str | None]]:
+        ids = list(job_ids)
+        if not ids:
+            return {}
+        with session_scope(self._engine) as session:  # type: Session
+            rows = (
+                session.execute(
+                    select(ProfileJobMatchTable).where(
+                        ProfileJobMatchTable.user_id == user_id,
+                        ProfileJobMatchTable.profile_id == profile_id,
+                        ProfileJobMatchTable.job_id.in_(ids),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return {
+                row.job_id: (row.profile_version, row.job_fingerprint) for row in rows
+            }
+
+    def mark_profile_job_evaluated(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_id: int,
+        profile_version: int,
+        fingerprint: str,
+        evaluated_at: datetime,
+    ) -> None:
+        self.mark_profile_jobs_evaluated(
+            user_id,
+            profile_id,
+            [(job_id, profile_version, fingerprint, evaluated_at)],
+        )
+
+    def mark_profile_jobs_evaluated(
+        self,
+        user_id: str,
+        profile_id: str,
+        rows: Iterable[tuple[int, int, str, datetime]],
+    ) -> None:
+        batch = list(rows)
+        if not batch:
+            return
+        ids = [job_id for job_id, _version, _fingerprint, _evaluated_at in batch]
+        with session_scope(self._engine) as session:  # type: Session
+            existing = (
+                session.execute(
+                    select(ProfileJobMatchTable).where(
+                        ProfileJobMatchTable.user_id == user_id,
+                        ProfileJobMatchTable.profile_id == profile_id,
+                        ProfileJobMatchTable.job_id.in_(ids),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            by_id = {row.job_id: row for row in existing}
+            for job_id, profile_version, fingerprint, evaluated_at in batch:
+                row = by_id.get(job_id)
+                if row is None:
+                    continue
+                row.profile_version = profile_version
+                row.job_fingerprint = fingerprint
+                row.evaluated_at = evaluated_at
 
     def upsert_evaluations(self, evaluations: Iterable[JobEvaluation]) -> None:
+        batch = list(evaluations)
+        if not batch:
+            return
         with session_scope(self._engine) as session:  # type: Session
-            for eval in evaluations:
-                existing = session.execute(
+            rows = (
+                session.execute(
                     select(JobEvaluationTable).where(
-                        JobEvaluationTable.user_id == eval.user_id,
-                        JobEvaluationTable.profile_id == eval.profile_id,
-                        JobEvaluationTable.job_id == eval.job_id,
+                        JobEvaluationTable.job_id.in_(
+                            {evaluation.job_id for evaluation in batch}
+                        )
                     )
-                ).scalar_one_or_none()
-                if existing:
-                    existing.status = eval.status
-                    existing.fit = eval.fit
-                    existing.score = eval.score
-                    existing.score_breakdown = eval.score_breakdown
-                    existing.matched_skills = eval.matched_skills
-                    existing.exclusion_reason = eval.exclusion_reason
-                    existing.region_source = eval.region_source
-                    existing.profile_version = eval.profile_version
-                    existing.evaluated_at = eval.evaluated_at
+                )
+                .scalars()
+                .all()
+            )
+            existing = {(row.user_id, row.profile_id, row.job_id): row for row in rows}
+            for evaluation in batch:
+                row = existing.get(
+                    (evaluation.user_id, evaluation.profile_id, evaluation.job_id)
+                )
+                if row is None:
+                    session.add(_evaluation_to_row(evaluation))
                 else:
-                    new_eval = JobEvaluationTable(
-                        user_id=eval.user_id,
-                        profile_id=eval.profile_id,
-                        job_id=eval.job_id,
-                        status=eval.status,
-                        fit=eval.fit,
-                        score=eval.score,
-                        score_breakdown=eval.score_breakdown,
-                        matched_skills=eval.matched_skills,
-                        exclusion_reason=eval.exclusion_reason,
-                        region_source=eval.region_source,
-                        profile_version=eval.profile_version,
-                        evaluated_at=eval.evaluated_at,
-                    )
-                    session.add(new_eval)
+                    _update_evaluation_row(row, evaluation)
 
     def get_evaluation(
         self, user_id: str, profile_id: str, job_id: int
@@ -170,31 +302,76 @@ class SQLAlchemyStore:
             ).scalar_one_or_none()
             if row is None:
                 return None
-            return JobEvaluation(
-                user_id=row.user_id,
-                profile_id=row.profile_id,
-                job_id=row.job_id,
-                status=row.status,  # type: ignore[arg-type]
-                fit=row.fit,
-                score=row.score,
-                score_breakdown=row.score_breakdown,
-                matched_skills=row.matched_skills,
-                exclusion_reason=row.exclusion_reason,
-                region_source=row.region_source,
-                profile_version=row.profile_version,
-                evaluated_at=self._ensure_utc(row.evaluated_at),
+            return self._row_to_evaluation(row)
+
+    def get_evaluations(
+        self, user_id: str, profile_id: str, job_ids: Iterable[int]
+    ) -> dict[int, JobEvaluation]:
+        ids = list(job_ids)
+        if not ids:
+            return {}
+        with session_scope(self._engine) as session:  # type: Session
+            rows = (
+                session.execute(
+                    select(JobEvaluationTable).where(
+                        JobEvaluationTable.user_id == user_id,
+                        JobEvaluationTable.profile_id == profile_id,
+                        JobEvaluationTable.job_id.in_(ids),
+                    )
+                )
+                .scalars()
+                .all()
             )
+            return {row.job_id: self._row_to_evaluation(row) for row in rows}
+
+    def _row_to_evaluation(self, row: JobEvaluationTable) -> JobEvaluation:
+        return JobEvaluation(
+            user_id=row.user_id,
+            profile_id=row.profile_id,
+            job_id=row.job_id,
+            status=row.status,  # type: ignore[arg-type]
+            fit=row.fit,
+            score=row.score,
+            score_breakdown=row.score_breakdown,
+            matched_skills=row.matched_skills,
+            exclusion_reason=row.exclusion_reason,
+            region_source=row.region_source,
+            profile_version=row.profile_version,
+            evaluated_at=self._ensure_utc(row.evaluated_at),
+        )
 
     def add_sent(self, record: SentRecord) -> None:
+        self.add_sent_many([record])
+
+    def add_sent_many(self, records: Iterable[SentRecord]) -> None:
+        batch = list(records)
+        if not batch:
+            return
         with session_scope(self._engine) as session:  # type: Session
-            sent = SentHistoryTable(
-                user_id=record.user_id,
-                profile_id=record.profile_id,
-                job_id=record.job_id,
-                sent_at=record.sent_at,
-                run_id=record.run_id,
+            rows = (
+                session.execute(
+                    select(SentHistoryTable).where(
+                        SentHistoryTable.job_id.in_({record.job_id for record in batch})
+                    )
+                )
+                .scalars()
+                .all()
             )
-            session.add(sent)
+            existing = {(row.user_id, row.profile_id, row.job_id) for row in rows}
+            for record in batch:
+                key = (record.user_id, record.profile_id, record.job_id)
+                if key in existing:
+                    continue
+                session.add(
+                    SentHistoryTable(
+                        user_id=record.user_id,
+                        profile_id=record.profile_id,
+                        job_id=record.job_id,
+                        sent_at=record.sent_at,
+                        run_id=record.run_id,
+                    )
+                )
+                existing.add(key)
 
     def has_been_sent(self, user_id: str, profile_id: str, job_id: int) -> bool:
         with session_scope(self._engine) as session:  # type: Session
@@ -346,6 +523,35 @@ def _update_job_row(row: JobTable, job: Job) -> None:
     row.description = job.description
     row.tags = job.tags
     row.also_on = job.also_on
+
+
+def _update_evaluation_row(row: JobEvaluationTable, evaluation: JobEvaluation) -> None:
+    row.status = evaluation.status
+    row.fit = evaluation.fit
+    row.score = evaluation.score
+    row.score_breakdown = evaluation.score_breakdown
+    row.matched_skills = evaluation.matched_skills
+    row.exclusion_reason = evaluation.exclusion_reason
+    row.region_source = evaluation.region_source
+    row.profile_version = evaluation.profile_version
+    row.evaluated_at = evaluation.evaluated_at
+
+
+def _evaluation_to_row(evaluation: JobEvaluation) -> JobEvaluationTable:
+    return JobEvaluationTable(
+        user_id=evaluation.user_id,
+        profile_id=evaluation.profile_id,
+        job_id=evaluation.job_id,
+        status=evaluation.status,
+        fit=evaluation.fit,
+        score=evaluation.score,
+        score_breakdown=evaluation.score_breakdown,
+        matched_skills=evaluation.matched_skills,
+        exclusion_reason=evaluation.exclusion_reason,
+        region_source=evaluation.region_source,
+        profile_version=evaluation.profile_version,
+        evaluated_at=evaluation.evaluated_at,
+    )
 
 
 def _job_to_row(job: Job) -> JobTable:

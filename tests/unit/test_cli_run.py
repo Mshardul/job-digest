@@ -1,8 +1,29 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
 from job_digest.cli import main
+
+
+def _minimal_profile() -> str:
+    return yaml.safe_dump(
+        {
+            "user_id": "me",
+            "timezone": "Europe/Berlin",
+            "eligible_regions": ["Worldwide"],
+            "min_fit": 45,
+            "profiles": [
+                {
+                    "id": "backend-lead",
+                    "name": "Backend Lead",
+                    "profile_version": 1,
+                    "role_tiers": [{"points": 40, "titles": ["Tech Lead"]}],
+                    "skills": [{"name": "Python", "weight": 10}],
+                }
+            ],
+        }
+    )
 
 
 def test_dry_run_refuses_in_github_actions(
@@ -10,6 +31,16 @@ def test_dry_run_refuses_in_github_actions(
 ) -> None:
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     code = main(["dry-run"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+
+
+def test_preview_refuses_in_github_actions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    code = main(["preview"])
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
@@ -32,3 +63,63 @@ def test_run_stops_naming_missing_env_vars(
     captured = capsys.readouterr()
     assert code == 1
     assert "DATABASE_URL" in captured.err or "Missing required" in captured.err
+
+
+def test_migrate_failure_hides_database_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:secret@host/db")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
+    monkeypatch.setattr(
+        "job_digest.cli.ensure_schema",
+        lambda: (_ for _ in ()).throw(
+            RuntimeError("could not connect postgresql+psycopg://user:secret@host/db")
+        ),
+    )
+    code = main(["fetch"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "secret" not in captured.out + captured.err
+    assert "postgresql+psycopg://user:secret@host/db" not in captured.out + captured.err
+
+
+def test_unknown_profile_id_fails_locally(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///unused.db")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    code = main(["preview", "--profile", "does-not-exist"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "does-not-exist" in captured.err
+
+
+def test_unknown_profile_id_hides_id_in_github_actions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///unused.db")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
+    code = main(["fetch", "--profile", "does-not-exist"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "does-not-exist" not in captured.out + captured.err
+
+
+def test_source_setup_failure_hides_database_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///unused.db")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
+    monkeypatch.setattr(
+        "job_digest.cli._build_sources",
+        lambda settings, store: (_ for _ in ()).throw(
+            RuntimeError("could not connect postgresql+psycopg://user:secret@host/db")
+        ),
+    )
+    code = main(["fetch"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "secret" not in captured.out + captured.err
+    assert "postgresql+psycopg://user:secret@host/db" not in captured.out + captured.err

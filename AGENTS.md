@@ -23,7 +23,7 @@ Read the relevant sections before writing code. If code and spec disagree, the s
 6. **Never read private files.** Do not open, print, grep, summarize, or quote `.env`, `profile.yaml`, database files, or GitHub secret values. Do not ask the user to paste a connection string, password, or profile into chat. `.env.example` and `profile.example.yaml` are the only readable examples. If a command needs a secret, tell the user which variable to set and stop.
 7. **Never log content.** Logs carry counts only. All logging goes through the masking filter. Commands that print job content must refuse to run in GitHub Actions.
 8. **Keep it free.** No dependency or service that needs payment.
-9. **Keep ports clean.** The pipeline depends only on the `Source`, `Storage`, `Notifier` and `Renderer` protocols. Fetch once per run; evaluate, select and send once per enabled profile. Database code stays portable: no dialect-specific SQL; schema changes go through Alembic migrations. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`.
+9. **Keep ports clean.** The pipeline depends only on the `Source`, `Storage`, `Notifier` and `Renderer` protocols. Fetch each distinct source query once per run; evaluate, select and send once per enabled profile. Database code stays portable: no dialect-specific SQL; schema changes go through Alembic migrations. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`.
 10. **Store UTC.** Convert to the profile's timezone only when rendering.
 
 ## Before opening a pull request

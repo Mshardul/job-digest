@@ -44,9 +44,11 @@ def is_region_eligible(regions: list[str], eligible: list[str]) -> bool:
     if not regions:
         return True
     eligible_norm = {item.strip().lower() for item in eligible}
-    eligible_norm.update(WORLDWIDE_ALIASES)
+    profile_worldwide = bool(eligible_norm & WORLDWIDE_ALIASES)
     for region in regions:
         key = region.strip().lower()
-        if key in eligible_norm or key in WORLDWIDE_ALIASES:
+        if key in eligible_norm:
+            return True
+        if profile_worldwide and key in WORLDWIDE_ALIASES:
             return True
     return False

@@ -68,3 +68,19 @@ def test_validate_profile_warns_for_low_min_fit(
     assert "Profile is valid." in captured.out
     assert "Warning:" in captured.err
     assert "skills alone could qualify" in captured.err
+    assert "backend-lead" in captured.err
+
+
+def test_validate_profile_hides_ids_in_github_actions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = deepcopy(_valid_file())
+    data["min_fit"] = data["scoring"]["skills_fit"]
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv(PROFILE_ENV_VAR, yaml.safe_dump(data))
+    code = main(["validate-profile"])
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert code == 0
+    assert "backend-lead" not in combined
+    assert "Backend Lead" not in combined

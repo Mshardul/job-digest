@@ -13,9 +13,9 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 | Area | v0 |
 |---|---|
 | Profiles | Shared settings plus a `profiles:` list in one file (SPEC §2.5). Each profile has `id`, `name`, `enabled` and its own `profile_version`. `run` sends only enabled profiles; `dry-run` evaluates all unless `--profile` is given |
-| Source | Himalayas only, one page per query, default queries from SPEC §4 |
+| Source | Himalayas only. Each profile searches with the common queries plus its role titles and two skill-role queries (SPEC §4.0). Distinct queries are fetched once per run. A query that fails after retries marks the fetch incomplete |
 | Storage | SQLAlchemy; SQLite locally, Neon Postgres in production; jobs, evaluations, sent history, runs. Evaluations and sent history keyed by `(user_id, profile_id, job_id)`. Jobs are stored in page batches; a bad row is skipped and reported, and pages already written survive a later crash |
-| Gates | region eligible (structured field first, then keywords; unknown is kept), excluded title roles, levels and languages, age ≤ 30 days, never sent to this profile before. Himalayas listings are treated as remote |
+| Gates | region eligible (structured field first, then keywords; unknown is kept), title matches a role tier, excluded title roles, levels and languages, age ≤ 30 days, never sent to this profile before. Himalayas listings are treated as remote |
 | Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness and the language penalty deferred (`score` equals `fit`) |
 | Selection | top 10 by score, newest first on ties, recent bucket first, independently per profile |
 | Email | one compact list per enabled profile over Gmail SMTP, subject tagged with the profile name; thin-day and empty-day notes; all to `NOTIFY_TO` |
@@ -31,7 +31,7 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 4. **Gates and scoring.** The v0 gates, role and skills fit, selection, independently per profile.
 5. **Email and pipeline.** Renderer, SMTP notifier, pipeline and CLI (`run`, `dry-run`); sent history recorded per profile so nothing repeats.
 6. **Deploy.** `digest.yml`, GitHub secrets, Neon database, one manual workflow run, then the daily schedule.
-7. **Calibrate and go live.** Local `dry-run` for every profile; tune `min_fit` and `skills_saturation`; add skill false positives to the fixture set; enable profiles one at a time.
+7. **Calibrate and go live.** Per-profile Himalayas search (SPEC §4.0) and the role gate; local `dry-run` for every profile; tune `min_fit` and `skills_saturation`; add skill false positives to the fixture set; enable profiles one at a time.
 
 **Done when:** the scheduled run sends one email per enabled profile, the next day's run sends no repeats for those profiles, and no workflow log shows job content or addresses.
 

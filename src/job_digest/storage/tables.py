@@ -61,6 +61,22 @@ class JobTable(Base):
     )
 
 
+class ProfileJobMatchTable(Base):
+    __tablename__ = "profile_job_matches"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    profile_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    job_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evaluated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
 class JobEvaluationTable(Base):
     __tablename__ = "job_evaluations"
 

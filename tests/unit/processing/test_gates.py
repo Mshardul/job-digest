@@ -12,13 +12,31 @@ def test_java_excludes_java_developer_not_javascript() -> None:
     javascript = make_job(
         title="JavaScript Engineer", title_normalized="javascript engineer"
     )
-    assert evaluate_gates(java, profile, NOW, 30, set()) == "excluded_role"
-    assert evaluate_gates(javascript, profile, NOW, 30, set()) is None
+    java_lead = make_job(title="Java Tech Lead", title_normalized="java tech lead")
+    javascript_lead = make_job(
+        title="JavaScript Tech Lead", title_normalized="javascript tech lead"
+    )
+    assert evaluate_gates(java, profile, NOW, 30, set()) == "role"
+    assert evaluate_gates(javascript, profile, NOW, 30, set()) == "role"
+    assert evaluate_gates(java_lead, profile, NOW, 30, set()) == "excluded_role"
+    assert evaluate_gates(javascript_lead, profile, NOW, 30, set()) is None
+
+
+def test_title_outside_role_tiers_is_excluded() -> None:
+    profile = make_profile()
+    job = make_job(
+        title="Account Executive",
+        title_normalized="account executive",
+    )
+    assert evaluate_gates(job, profile, NOW, 30, set()) == "role"
 
 
 def test_head_of_level_excluded() -> None:
     profile = make_profile()
-    job = make_job(title="Head of Engineering", title_normalized="head of engineering")
+    job = make_job(
+        title="Head of Engineering Tech Lead",
+        title_normalized="head of engineering tech lead",
+    )
     assert evaluate_gates(job, profile, NOW, 30, set()) == "excluded_level"
 
 
@@ -38,8 +56,8 @@ def test_gate_order_reports_first_failure() -> None:
     profile = make_profile()
     job = make_job(
         id=7,
-        title="Java Developer",
-        title_normalized="java developer",
+        title="Java Tech Lead",
+        title_normalized="java tech lead",
         regions=["United States"],
         posted_at=NOW - timedelta(days=40),
     )

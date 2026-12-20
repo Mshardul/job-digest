@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import re
+import threading
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -36,6 +38,7 @@ class SourceStats:
     jobs: int = 0
     failed_queries: int = 0
     http_statuses: dict[str, int] = field(default_factory=dict)
+    duration_seconds: float = 0
 
 
 def _plain_text(value: str) -> str:
@@ -140,13 +143,19 @@ class HimalayasSource:
 
     def __init__(
         self,
-        client: HttpClient,
+        client: HttpClient | None,
         is_known: Callable[[str], bool],
         now: Callable[[], datetime],
+        client_factory: Callable[[], HttpClient] | None = None,
+        max_workers: int = 3,
     ) -> None:
+        if client is None and client_factory is None:
+            raise ValueError("HimalayasSource needs a client or client_factory")
         self._client = client
+        self._client_factory = client_factory
         self._is_known = is_known
         self._now = now
+        self._max_workers = max(1, max_workers)
 
     def fetch(self, queries: list[str], max_pages: int) -> Iterable[Job]:
         jobs, _stats = self.fetch_with_stats(queries, max_pages)
@@ -156,40 +165,74 @@ class HimalayasSource:
         self,
         queries: list[str],
         max_pages: int,
-        on_page: Callable[[list[Job]], None] | None = None,
+        on_page: Callable[..., None] | None = None,
     ) -> tuple[list[Job], SourceStats]:
         jobs: list[Job] = []
-        seen: set[str] = set()
         stats = SourceStats()
-        start_requests = self._client.request_count
-        start_statuses = dict(self._client.status_counts)
+        clients: list[HttpClient] = []
+        clients_lock = threading.Lock()
+        local = threading.local()
 
-        for query in queries:
-            try:
-                jobs.extend(self._fetch_query(query, max_pages, seen, on_page))
-            except SourceError:
-                stats.failed_queries += 1
+        def worker_client() -> HttpClient:
+            if self._client_factory is None:
+                if self._client is None:
+                    raise RuntimeError("HimalayasSource has no HTTP client")
+                return self._client
+            client = getattr(local, "client", None)
+            if client is None:
+                client = self._client_factory()
+                local.client = client
+                with clients_lock:
+                    clients.append(client)
+            return client
 
-        stats.requests = self._client.request_count - start_requests
+        def run_query(query: str) -> list[Job]:
+            client = worker_client()
+            return self._fetch_query(query, max_pages, on_page, client)
+
+        workers = min(self._max_workers, max(1, len(queries)))
+        if workers == 1 or len(queries) <= 1:
+            for query in queries:
+                try:
+                    jobs.extend(run_query(query))
+                except SourceError:
+                    stats.failed_queries += 1
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(run_query, query): query for query in queries}
+                for future in as_completed(futures):
+                    try:
+                        jobs.extend(future.result())
+                    except SourceError:
+                        stats.failed_queries += 1
+
+        counted = clients or ([self._client] if self._client is not None else [])
+        stats.requests = sum(client.request_count for client in counted)
         stats.jobs = len(jobs)
-        stats.http_statuses = {
-            status: count - start_statuses.get(status, 0)
-            for status, count in self._client.status_counts.items()
-            if count - start_statuses.get(status, 0)
-        }
+        merged: dict[str, int] = {}
+        for client in counted:
+            for status, count in client.status_counts.items():
+                merged[status] = merged.get(status, 0) + count
+        stats.http_statuses = merged
+        for client in clients:
+            client.close()
         return jobs, stats
 
     def _fetch_query(
         self,
         query: str,
         max_pages: int,
-        seen: set[str],
-        on_page: Callable[[list[Job]], None] | None = None,
+        on_page: Callable[..., None] | None = None,
+        client: HttpClient | None = None,
     ) -> list[Job]:
         collected: list[Job] = []
+        seen: set[str] = set()
         now = self._now()
+        http = client or self._client
+        if http is None:
+            raise RuntimeError("HimalayasSource has no HTTP client")
         for page in range(1, max_pages + 1):
-            payload = self._client.get_json(
+            payload = http.get_json(
                 SEARCH_URL,
                 {"q": query, "sort": "recent", "page": page},
             )
@@ -201,6 +244,10 @@ class HimalayasSource:
             for raw in raw_jobs:
                 if not isinstance(raw, dict):
                     continue
+                guid = str(raw.get("guid") or "").strip()
+                posted = raw.get("pubDate")
+                if not guid or not isinstance(posted, int | float):
+                    continue
                 job = map_job(raw, now)
                 if job.source_job_id in seen:
                     continue
@@ -210,7 +257,7 @@ class HimalayasSource:
                     saw_known = True
             collected.extend(page_jobs)
             if on_page is not None and page_jobs:
-                on_page(page_jobs)
+                on_page(query, page_jobs)
             if saw_known:
                 break
         return collected

@@ -251,6 +251,17 @@ def test_min_fit_at_or_below_skills_fit_warns(
     assert any("§6.1" in w or "6.1" in w for w in warnings)
 
 
+def test_invalid_timezone_fails_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = deepcopy(_valid_file())
+    data["timezone"] = "Not/AZone"
+    _set_profile(monkeypatch, data)
+    errors, _warnings = validate_profile()
+    assert errors
+    assert any(
+        "timezone" in error.lower() or "zone" in error.lower() for error in errors
+    )
+
+
 def test_example_profile_is_valid(monkeypatch: pytest.MonkeyPatch) -> None:
     data = yaml.safe_load(Path("profile.example.yaml").read_text(encoding="utf-8"))
     assert isinstance(data, dict)

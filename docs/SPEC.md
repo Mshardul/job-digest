@@ -77,7 +77,7 @@ Merge rules:
 - After merging, `min_fit` must exist. If neither the shared level nor the profile sets it, that is an error naming the profile.
 - The loader returns one merged profile per entry, with `id`, `name` and `enabled` added.
 
-`validate-profile` checks every profile. It warns, per profile, when `min_fit` is low enough that skills alone could qualify (§7), and it warns when no profile is enabled.
+`validate-profile` checks every profile. It warns, per profile, when `min_fit` is low enough that skills alone could qualify (§7), and it warns when no profile is enabled. In GitHub Actions it prints only `Profile is valid.` or `Profile is invalid.` plus warning and error counts, with no profile ids or other profile detail.
 
 ## 3. Daily pipeline
 
@@ -85,15 +85,15 @@ Each run performs these steps in order:
 
 1. **Validate** every profile and the required environment variables; stop with a clear message if anything is missing or malformed.
 2. **Migrate** the database to the latest schema (fails loudly on error).
-3. **Fetch** listings from every enabled source (§4), once for the whole run. Each page is stored as soon as it arrives (§10.1).
+3. **Fetch** listings from every enabled source (§4). Himalayas queries are built per evaluated profile; each distinct query is fetched once. Each page is stored as soon as it arrives (§10.1).
 4. **Normalize** each listing into the common job shape (§5).
 5. **Deduplicate** across sources (§5.4).
 6. **Close jobs** that disappeared from sources that return a complete feed (§5.5).
 7. **For each enabled profile:** gate, score, select, render and send (§6–§9). Failures are stored as `excluded` with a reason. One profile erroring, or one source failing, does not stop the other profiles' emails. The run still exits non-zero so GitHub flags it.
-8. **Record** sent history, job statuses, score breakdowns and the run summary with its funnel (§10). Sent history is written only after a successful send, so a failed send is retried on the next run.
+8. **Record** sent history, job statuses, score breakdowns and the run summary with its funnel (§10). Sent history is written only after a successful send, so a failed send is retried on the next run. History is written immediately after SMTP accepts the mail. A job whose stored evaluation status is `sent` is also treated as already sent.
 9. **Alert** the operator if a health check failed (§11).
 
-`dry-run` evaluates every profile unless `--profile <id>` is given, and prints each rendered email without sending.
+`dry-run` fetches, then evaluates every profile unless `--profile <id>` is given, and prints each rendered email without sending. `preview` and `send` skip the fetch and use jobs already stored.
 
 ## 4. Sources
 
@@ -101,12 +101,26 @@ Four sources are used. Remotive is not used: its public feed is small, delayed b
 
 | Source | Endpoint style | Queries (configurable) | Requests/day |
 |---|---|---|---|
-| **Himalayas** (primary) | JSON search API: `/jobs/api/search` with `q`, `sort=recent`, `page`; 20 jobs per page | `backend engineer`, `tech lead`, `python` | 3 |
+| **Himalayas** (primary) | JSON search API: `/jobs/api/search` with `q`, `sort=recent`, `page`; 20 jobs per page | Per profile: common queries `backend engineer`, `tech lead`, plus that profile's role-tier titles, plus two `"<skill> <top role title>"` queries (§4.0) | grows with distinct queries |
 | **Jobicy** | JSON API: `/api/v2/remote-jobs`; up to 100 jobs per call | `industry=engineering` with `geo=apac`, and with `geo=anywhere`; no keyword | 2 |
 | **RemoteOK** | JSON API filtered by comma-separated tags; roughly the latest 100 per tag | `tags=python,golang`, `tags=backend` | 2 |
 | **We Work Remotely** | RSS per category; no search | Back-End feed, DevOps feed | 2 |
 
-About nine requests a day in total.
+Himalayas request count grows with the number of distinct per-profile queries and pages. The other sources stay at a handful of requests a day.
+
+### 4.0 Per-profile Himalayas queries
+
+Each evaluated profile gets its own query list, built in this order and then deduplicated case-insensitively:
+
+1. Common queries: `backend engineer`, `tech lead`. Bare `python` is not a common query.
+2. Every title in that profile's `role_tiers`, highest points first, in the order written inside a tier.
+3. The two highest-weight skills, ties broken by profile order. Each becomes `"<skill name> <top role title>"`, where the top role title is the first title of the highest-points tier.
+
+`run` uses enabled profiles. `dry-run` uses every profile unless `--profile` is given. Distinct query strings are fetched once per run. When a query returns a job, that job is linked to every profile whose query list contains the query. A job found by two profiles is a candidate for both.
+
+A profile's candidates are the linked jobs posted within the last 30 days. If a profile has no links yet, evaluation falls back to every stored job in that window until the next fetch writes the links. Fallback evaluation writes scores, not search links. Only fetch inserts `profile_job_matches` rows. Gates and scoring still run on the candidate set; the role gate in §6.1 drops titles that match none of that profile's role tiers.
+
+If a candidate was already evaluated for that profile, `profile_version` is unchanged, and the job fingerprint is unchanged, the stored evaluation is reused, including its matched skills. The fingerprint covers title, company, regions, description, tags, pay and posted time.
 
 ### 4.1 Query behaviour to confirm during the build
 
@@ -123,8 +137,10 @@ Himalayas trial on 2026-12-20, with a 2-second pause between requests:
 - `guid` is unique per job and is the Himalayas listing URL. `applicationLink` is a different Himalayas URL. The adapter uses `guid` as `source_job_id` and `source_url`.
 - `totalCount` is capped at 5000. `q=backend engineer` and `q=python` both reported 5000. `q=tech lead` reported 644, while `q=tech` reported 2012, so a two-word `q` is closer to AND than OR, but matching is not limited to the title: only 11 of 20 `tech lead` page-1 titles contained both words.
 - `salaryPeriod` values seen: `annual`, `monthly`, `hourly`. `employmentType` values seen: `Full Time`, `Contractor`, `Temporary`, `Part Time`, `Intern`.
-- `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; v0 default queries stay `backend engineer`, `tech lead`, `python` without `country`, because region gates already run locally and a country filter can hide worldwide listings.
+- `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; queries stay without `country`, because region gates already run locally and a country filter can hide worldwide listings.
+- A later dry-run on 2026-12-20 fetched 96 jobs from `backend engineer`, `tech lead` and `python`. `tech lead` also returned sales and marketing "lead" roles; `python` also returned SEO and analyst roles. Two profiles then selected no jobs. That is why Himalayas search is now per profile (§4.0) and why a title that matches no role tier is excluded (§6.1).
 - `page=0` behaves like page 1. Page 251 still returned 20 jobs after `totalCount` 5000. Page 9999 returned an empty `jobs` list. The adapter still stops on an empty page and on `max_pages`.
+- A listing with a blank `guid` or a missing or non-numeric `pubDate` is skipped.
 
 RemoteOK AND/OR remains open until that source is built.
 
@@ -134,12 +150,13 @@ RemoteOK AND/OR remains open until that source is built.
 - Fetch the next page only if every job on the current page is new (not already stored).
 - Never fetch more than 3 pages per query (configurable cap).
 - "Already stored" is decided from jobs that were in the database at the start of the run. Writing a page during the run does not stop later pages of that same run.
-- If the previous run did not finish fetching, the next run fetches up to the page cap even when some jobs are already stored, so later pages are not skipped.
+- If the previous fetch did not finish, including when a query failed after retries, the next fetch fetches up to the page cap even when some jobs are already stored, so later pages are not skipped. `preview` and `send` do not clear that incomplete-fetch state.
 
 ### 4.3 Etiquette
 
 - A fixed, descriptive User-Agent on every request.
-- A 1–2 second delay between requests to the same source (the client defaults to 2 seconds).
+- Distinct Himalayas queries may run up to 3 at a time. Each query worker waits a random 1–2 seconds between its own requests. Pages of one query stay sequential.
+- A 1–2 second delay between requests to the same source when queries are not run in parallel (the client defaults to 2 seconds).
 - Exponential backoff on HTTP 429 and transient 5xx responses.
 - No live API calls in tests; tests use recorded fixtures.
 
@@ -217,12 +234,13 @@ Gates run once per profile. A job that fails any gate for that profile is stored
 
 1. It is remote.
 2. It is open to the profile's eligible regions, or its regions are unknown (§6.2).
-3. Its title does not name an excluded role type (`exclude.roles`, for example frontend or full-stack).
-4. Its title does not name an excluded level (`exclude.levels`, for example principal).
-5. Its title does not name an excluded language (`exclude.title_languages`).
-6. It was posted within `max_age_days` (30 by default).
-7. It is not closed.
-8. It has never been sent to this profile before.
+3. Its title matches at least one of that profile's role-tier titles (§6.1).
+4. Its title does not name an excluded role type (`exclude.roles`, for example frontend or full-stack).
+5. Its title does not name an excluded level (`exclude.levels`, for example principal).
+6. Its title does not name an excluded language (`exclude.title_languages`).
+7. It was posted within `max_age_days` (30 by default).
+8. It is not closed.
+9. It has never been sent to this profile before.
 
 Title matching for exclusions is case-insensitive and on whole words; multi-word entries match as phrases. `Java` excludes "Java Developer" and does not exclude "JavaScript Engineer".
 
@@ -230,7 +248,7 @@ In v0 every Himalayas listing is treated as remote, so the remote gate is not ap
 
 ### 6.1 Role domain
 
-- The target domain is defined by the profile's role tiers (§7.1), not by a separate gate. A job whose title matches no tier gets 0 role points and normally falls below `min_fit`, so unrelated roles drop out at selection.
+- The target domain is defined by the profile's role tiers (§7.1). A job whose title matches no tier is excluded with reason `role` before scoring.
 - A skill is never a domain: a job that mentions a skill but matches no role tier must not qualify on the skill alone. `validate-profile` warns, per profile, if `min_fit` is low enough for that to happen (§7).
 - All employment types are included.
 - Levels are included or excluded through `exclude.levels`.
@@ -245,7 +263,7 @@ Eligible regions come from the profile (`eligible_regions`): for example the use
 4. If nothing can be parsed, store an empty region list (shown as `–`) and keep the job.
 5. Record where the regions came from (`region_source`: structured field, description keywords, or none), so parser quality can be measured.
 
-A job whose regions are `["United States"]` is excluded for a profile eligible for India. A job whose regions are `["United States", "India"]` is kept. An empty Himalayas `locationRestrictions` list is worldwide and is kept.
+A job whose regions are `["United States"]` is excluded for a profile eligible for India. A job whose regions are `["United States", "India"]` is kept. An empty Himalayas `locationRestrictions` list is stored as worldwide and is kept only when the profile lists a worldwide region. Unknown regions still pass.
 
 The share of jobs ending up as `–` is measured during the build (milestone 5) to judge whether the parser is good enough.
 
@@ -294,7 +312,7 @@ skills_fit     = 40 × min(1, matched_weight / skills_saturation)
 ```
 
 - **Saturation, not a share of everything.** A listing names a handful of skills, not all of the user's. `skills_saturation` is the matched weight that already counts as a full match. Default: half of the total weight; calibrated in milestone 6.
-- **Location factor.** 1.0 when the skill appears in the title or tags; 0.5 when it appears only in the description; 0.25 when it appears only inside a "nice to have", "bonus" or "preferred" part of the description.
+- **Location factor.** 1.0 when the skill appears in the title or tags; 0.5 when it appears only in the description; 0.25 when that skill's match sits in the same sentence as "nice to have", "bonus" or "preferred".
 - Each skill counts once.
 - **Weights** express how safely the user can discuss a skill: high for strong skills, low or zero for skills only touched briefly.
 
@@ -333,7 +351,7 @@ Selection runs once per profile:
 3. Drop jobs whose `fit` (§7) is below that profile's `min_fit` (configurable; calibrated with dry runs).
 4. Sort by total score; break ties by newer `posted_at`.
 5. Take the top 10.
-6. Never include a job already sent to this profile (sent history keyed by `user_id` + `profile_id` + job). The same job may be sent to two different profiles.
+6. Never include a job already sent to this profile (sent history keyed by `user_id` + `profile_id` + job, or a stored evaluation status of `sent`). The same job may be sent to two different profiles.
 
 On a thin day, send whatever qualifies, with a note at the top. On an empty day, send a short "no matches today" email.
 
@@ -359,7 +377,7 @@ The layout is compact. Per job:
 Around the list:
 
 - **Thin-day note** at the top when fewer than 10 jobs qualify.
-- **Source-failure footer** naming any source that failed today.
+- **Source-failure footer** naming any source that failed today. `preview` and `send` use the latest fetch run for that footer.
 - Older jobs (8–30 days) are not in a separate section; their age label marks them.
 - The score is shown after the company name.
 
@@ -398,16 +416,19 @@ Every fetched job is stored, regardless of score. There is no storage threshold.
 
 Jobs are written in batches, one batch per fetched page, not one statement per job. If a batch fails, each row in that batch is retried on its own so one bad row cannot discard the others. A row that still cannot be stored is skipped; the run continues and keeps every row that succeeded. Failed rows are recorded with the source, the source job id and a reason.
 
+Evaluations for one profile are written in one batch: existing rows are loaded together, then updated or inserted. Match fingerprints for that profile are loaded and updated in batches. Evaluation updates an existing match row; it does not insert one.
+
 Source-provided strings whose length is not under our control are stored as text: `source_job_id`, URLs, titles, company names, descriptions, `employment_type`, `seniority`, `currency`, `pay_period` and `timezone_restriction`.
 
 | Table | Holds |
 |---|---|
 | `jobs` | One row per deduplicated job (fields in §5.1) |
+| `profile_job_matches` | Per `user_id` + `profile_id` + job: last seen by that profile's search, `profile_version`, job fingerprint, `evaluated_at` |
 | `job_evaluations` | Per `user_id` + `profile_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
 | `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
 | `runs` | One row per run: start/end time, outcome, per-source fetch stats (counts, HTTP status, duration), the funnel (§10.5), counts per status |
 
-`job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. `source_job_id` is stored as text because some sources, including Himalayas, use a full listing URL as the id.
+`profile_job_matches`, `job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. `source_job_id` is stored as text because some sources, including Himalayas, use a full listing URL as the id.
 
 Each run records whether fetching finished. A crash after some pages have been stored keeps those pages.
 
@@ -434,7 +455,8 @@ Each profile carries its own `profile_version`. Every score stores the `profile_
 Tuning needs data, so the database keeps what logs may not (SECURITY.md):
 
 - **Per evaluation:** the score breakdown (§7.6) and the region source (§6.2).
-- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). Funnel counts may be kept per profile; logs still carry counts only.
+- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). The stored funnel includes `excluded_by_gate`, `did_fetch` and, on fetch runs, `fetch_complete`. Funnel counts may be kept per profile; logs still carry counts only.
+- **Evaluation progress:** logs report profile index, candidate counts, evaluated counts, and how many evaluations are being written. They do not name the profile or any job.
 - **Store failures:** logs carry the failure count only. A local `run` or `dry-run` lists each failed source job id and the reason. These commands already refuse to run inside GitHub Actions when they print job content; `run` in Actions prints the count only.
 - **Reading it:** through local read-only CLI commands (§12), which refuse to run inside GitHub Actions.
 
@@ -456,9 +478,22 @@ Alerts are separate from the digest and never appear in it.
 
 | Command | What it does |
 |---|---|
-| `job-digest run` | The full daily pipeline (§3) for every enabled profile |
-| `job-digest dry-run [--profile ID ...]` | Runs everything except sending; prints each rendered email with scores. Evaluates every profile unless `--profile` is given. Local only — refuses to run inside GitHub Actions |
-| `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run |
+| `job-digest fetch [--profile ID ...] [--enabled]` | Fetches Himalayas for the chosen profiles and stores the pages. Does not evaluate or send. Default: every profile. `--enabled`: enabled profiles only |
+| `job-digest preview [--profile ID ...]` | Evaluates jobs already stored and prints each rendered email with scores. Does not fetch or send. Evaluates every profile unless `--profile` is given. Local only — refuses to run inside GitHub Actions |
+| `job-digest send` | Evaluates jobs already stored and sends one email per enabled profile. Does not fetch |
+| `job-digest run` | The full daily pipeline (§3) for every enabled profile: fetch, then send |
+| `job-digest dry-run [--profile ID ...]` | Fetch, then preview. Local only — refuses to run inside GitHub Actions |
+| `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
+| `make validate` | Check the profile and local config |
+| `make fetch` | Fetch Himalayas and store the pages |
+| `make preview` | Evaluate jobs already in the database and print emails, without sending |
+| `make send` | Evaluate jobs already in the database and send emails for enabled profiles |
+| `make dry-run` | `validate` + `fetch` + `preview` |
+| `make run` | `validate` + `fetch --enabled` + `send`. A partial fetch still runs `send`, then the target exits non-zero |
+
+Migrate runs inside `fetch`, `preview` and `send`. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
+
+On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. Local `.env` values replace stale shell values. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
 Further read-only commands for querying stored data are added as needed, for example `job-digest explain <job>` (score breakdown) and `job-digest funnel` (recent runs). Any command that prints job content refuses to run inside GitHub Actions.
 

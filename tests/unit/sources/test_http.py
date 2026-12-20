@@ -91,3 +91,20 @@ def test_request_progress_logs_status_without_query() -> None:
     assert "http request 1" in text
     assert "status 200" in text
     assert "secret-query-value" not in text
+
+
+def test_delay_callable_is_used_between_requests() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True})
+
+    sleeps: list[float] = []
+    delays = iter([1.2, 1.8])
+    client = HttpClient(
+        user_agent="JobDigest/0.1",
+        delay_seconds=lambda: next(delays),
+        transport=httpx.MockTransport(handler),
+        sleeper=sleeps.append,
+    )
+    client.get_json("https://example.test/jobs", {"page": 1})
+    client.get_json("https://example.test/jobs", {"page": 2})
+    assert sleeps == [1.2]

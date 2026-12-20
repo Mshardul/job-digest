@@ -44,7 +44,7 @@ def test_sends_multipart_with_starttls_and_login(
     monkeypatch.setenv("SMTP_PORT", "587")
     monkeypatch.setenv("SMTP_USERNAME", "sender@example.test")
     monkeypatch.setenv("SMTP_PASSWORD", "secret")
-    notifier = SmtpNotifier(smtp_factory=lambda host, port: fake)
+    notifier = SmtpNotifier(smtp_factory=lambda host, port, timeout=30: fake)
     email = RenderedEmail(subject="Hello", text="plain", html="<p>html</p>")
     notifier.send("to@example.test", email)
     assert fake.started_tls
@@ -57,6 +57,25 @@ def test_sends_multipart_with_starttls_and_login(
     assert payload is not None
 
 
+def test_smtp_uses_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def factory(host: str, port: int, timeout: int = 0) -> FakeSMTP:
+        seen["timeout"] = timeout
+        return FakeSMTP(host, port)
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USERNAME", "sender@example.test")
+    monkeypatch.setenv("SMTP_PASSWORD", "secret")
+    notifier = SmtpNotifier(smtp_factory=factory)
+    notifier.send(
+        "to@example.test",
+        RenderedEmail(subject="Hello", text="plain", html="<p>html</p>"),
+    )
+    assert seen["timeout"] == 30
+
+
 def test_smtp_error_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     class BoomSMTP(FakeSMTP):
         def login(self, username: str, password: str) -> None:
@@ -66,7 +85,9 @@ def test_smtp_error_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SMTP_PORT", "587")
     monkeypatch.setenv("SMTP_USERNAME", "sender@example.test")
     monkeypatch.setenv("SMTP_PASSWORD", "secret")
-    notifier = SmtpNotifier(smtp_factory=lambda host, port: BoomSMTP(host, port))
+    notifier = SmtpNotifier(
+        smtp_factory=lambda host, port, timeout=30: BoomSMTP(host, port)
+    )
     with pytest.raises(OSError, match="smtp down"):
         notifier.send(
             "to@example.test",

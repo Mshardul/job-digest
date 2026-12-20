@@ -13,3 +13,14 @@ def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "job-digest" in out
     assert "validate-profile" in out
+    assert "fetch" in out
+    assert "preview" in out
+    assert "send" in out
+
+
+def test_missing_command_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main([])
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert "job-digest" in captured.out + captured.err

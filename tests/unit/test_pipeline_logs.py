@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import io
-import logging
 import os
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -23,6 +21,7 @@ NOW = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
 
 def test_logs_contain_no_job_or_profile_content(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
     handle.close()
@@ -50,8 +49,6 @@ def test_logs_contain_no_job_or_profile_content(
     )
     profiles = load_profiles()
     setup_logging(profiles)
-    stream = io.StringIO()
-    logging.getLogger().handlers[0].stream = stream  # type: ignore[attr-defined]
 
     store = SQLAlchemyStore(Settings.from_env())
     job = Job(
@@ -82,7 +79,8 @@ def test_logs_contain_no_job_or_profile_content(
     )
     store.close()
     os.unlink(handle.name)
-    output = stream.getvalue()
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
     for secret in [
         "Tech Lead",
         "Northwind Labs",
@@ -92,3 +90,6 @@ def test_logs_contain_no_job_or_profile_content(
         "digest@example.test",
     ]:
         assert secret not in output
+    assert "candidates" in output
+    assert "writing" in output
+    assert "evaluations" in output

@@ -46,11 +46,35 @@ def _near_ok(text: str, match_start: int, match_end: int, skill: Skill) -> bool:
 
 
 def _field_match(skill: Skill, text: str) -> bool:
+    return _field_match_start(skill, text) is not None
+
+
+def _in_nice_span(text: str, match_start: int, nice: re.Match[str]) -> bool:
+    sentence_start = max(
+        text.rfind(".", 0, nice.start()),
+        text.rfind("!", 0, nice.start()),
+        text.rfind("?", 0, nice.start()),
+    )
+    span_start = 0 if sentence_start < 0 else sentence_start + 1
+    ends = [
+        index
+        for index in (
+            text.find(".", nice.end()),
+            text.find("!", nice.end()),
+            text.find("?", nice.end()),
+        )
+        if index >= 0
+    ]
+    span_end = min(ends) if ends else len(text)
+    return span_start <= match_start <= span_end
+
+
+def _field_match_start(skill: Skill, text: str) -> int | None:
     for term in _terms(skill):
         found = find_term(text, term, case_sensitive=skill.case_sensitive)
         if found and _near_ok(text, found.start(), found.end(), skill):
-            return True
-    return False
+            return found.start()
+    return None
 
 
 def skill_matches_text(skill: Skill, job: Job) -> bool:
@@ -63,8 +87,10 @@ def _locate_skill(skill: Skill, job: Job) -> SkillMatch | None:
         return SkillMatch(skill.name, "title_tags", 1.0)
     if skill.scope == "title_tags":
         return None
-    if _field_match(skill, job.description):
-        if NICE_TO_HAVE.search(job.description):
+    match_start = _field_match_start(skill, job.description)
+    if match_start is not None:
+        nice = NICE_TO_HAVE.search(job.description)
+        if nice is not None and _in_nice_span(job.description, match_start, nice):
             return SkillMatch(skill.name, "nice_to_have", 0.25)
         return SkillMatch(skill.name, "description", 0.5)
     return None

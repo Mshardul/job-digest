@@ -98,16 +98,16 @@ cp .env.example .env
 Edit `profile.yaml` with shared settings (timezone, eligible regions, languages, shared exclusions) and a `profiles:` list. Each profile has an `id`, a `name`, its own roles, skills and `profile_version`, and an optional `enabled` flag. A single search is a list of one. Put credentials in `.env`. Then check every profile:
 
 ```bash
-uv run job-digest validate-profile
+make validate
 ```
 
 ### 5. Try it locally
 
 ```bash
-uv run job-digest dry-run
+make dry-run
 ```
 
-This fetches, scores and prints the email that would be sent for each profile, with scores, without sending anything. Pass `--profile <id>` to preview one search. Use it, with `job-digest explain`, to tune weights, `skills_saturation` and `min_fit`. `dry-run` only works locally; it refuses to run in GitHub Actions because Actions logs on a public fork are public. Set `enabled: false` on a profile until you are ready for it to go out on the daily run.
+This fetches, scores and prints the email that would be sent for each profile, with scores, without sending anything. After a fetch, use `make preview` to score the stored jobs again without calling Himalayas. Pass `PROFILE=<id>` to preview one search. Use it, with `job-digest explain`, to tune weights, `skills_saturation` and `min_fit`. `preview` and `dry-run` only work locally; they refuse to run in GitHub Actions because Actions logs on a public fork are public. Set `enabled: false` on a profile until you are ready for it to go out on the daily run.
 
 ### 6. Add GitHub secrets
 
@@ -160,9 +160,17 @@ Details: [docs/ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-configuration).
 
 | Command | What it does |
 |---|---|
+| `make validate` | Load local `.env` and `profile.yaml`, then check every profile |
+| `make fetch` | Fetch Himalayas and store the pages |
+| `make preview` | Evaluate jobs already stored and print emails, without sending |
+| `make send` | Evaluate jobs already stored and send emails for enabled profiles |
+| `make dry-run` | `validate` + `fetch` + `preview` |
+| `make run` | `validate` + fetch enabled profiles + `send` |
 | `job-digest run` | Full daily pipeline for every enabled profile |
-| `job-digest dry-run [--profile ID ...]` | Everything except sending; prints each profile's email with scores (local only) |
+| `job-digest dry-run [--profile ID ...]` | Fetch, then preview (local only) |
 | `job-digest validate-profile` | Checks every profile for errors |
+
+Local `job-digest` commands also load `.env` and prefer `profile.yaml` when those files exist, so you do not need to `source .env`. Quote values in `.env` if they contain `&`.
 
 ## Using another database or notifier
 

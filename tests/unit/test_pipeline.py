@@ -74,13 +74,25 @@ class FakeSource:
     name = "himalayas"
     complete_feed = False
 
-    def __init__(self, jobs: list[Job] | None = None, error: Exception | None = None):
+    def __init__(
+        self,
+        jobs: list[Job] | None = None,
+        error: Exception | None = None,
+        failed_queries: int = 0,
+    ):
         self.jobs = jobs or []
         self.error = error
+        self.failed_queries = failed_queries
+        self.queries: list[str] = []
+        self._returned = False
 
     def fetch(self, queries: list[str], max_pages: int) -> Iterable[Job]:
+        self.queries.extend(queries)
         if self.error:
             raise self.error
+        if self._returned:
+            return []
+        self._returned = True
         return list(self.jobs)
 
     def fetch_with_stats(
@@ -91,13 +103,20 @@ class FakeSource:
     ) -> tuple[list[Job], object]:
         from job_digest.sources.himalayas import SourceStats
 
+        self.queries.extend(queries)
         if self.error and not self.jobs:
             raise self.error
-        if on_page is not None:
-            on_page(list(self.jobs))  # type: ignore[operator]
+        jobs = [] if self._returned else list(self.jobs)
+        self._returned = True
+        if on_page is not None and jobs:
+            query_name = queries[0] if queries else ""
+            try:
+                on_page(query_name, jobs)  # type: ignore[operator]
+            except TypeError:
+                on_page(jobs)  # type: ignore[operator]
         if self.error:
             raise self.error
-        return list(self.jobs), SourceStats(jobs=len(self.jobs))
+        return jobs, SourceStats(jobs=len(jobs), failed_queries=self.failed_queries)
 
 
 class FakeNotifier:
@@ -140,12 +159,18 @@ def _run(
     renderer: CompactRenderer | None = None,
     enabled_b: bool = True,
     profiles_filter: list[str] | None = None,
-) -> tuple[object, FakeNotifier]:
+    fetch: bool = True,
+    send: bool = True,
+) -> tuple[object, FakeNotifier | None]:
     monkeypatch.setenv("JOB_DIGEST_PROFILE", _profile_yaml(enabled_b=enabled_b))
     profiles = load_profiles()
     if profiles_filter is not None:
         profiles = [p for p in profiles if p.id in profiles_filter]
-    fake_notifier = notifier if notifier is not None else FakeNotifier()
+    fake_notifier: FakeNotifier | None
+    if send:
+        fake_notifier = notifier if notifier is not None else FakeNotifier()
+    else:
+        fake_notifier = None
     summary = run_pipeline(
         Settings.from_env(),
         profiles,
@@ -155,6 +180,7 @@ def _run(
         fake_notifier,
         NOW,
         "digest@example.test",
+        fetch=fetch,
     )
     return summary, fake_notifier
 
@@ -248,6 +274,18 @@ def test_only_enabled_profiles_sent_by_run(
     assert len(notifier.sent) == 1
 
 
+def test_himalayas_queries_come_from_evaluated_profiles(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = FakeSource([_job()])
+    _run(store, monkeypatch, sources=[source], enabled_b=False)
+    assert "backend engineer" in source.queries
+    assert "tech lead" in source.queries
+    assert "python" not in source.queries
+    assert "Tech Lead" not in source.queries
+    assert "Python Tech Lead" in source.queries
+
+
 def test_page_is_stored_before_later_fetch_failure(
     store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,3 +358,158 @@ def test_dry_run_sends_nothing_and_returns_previews(
     )
     assert all(result.preview is not None for result in summary.per_profile.values())
     assert all(not result.sent for result in summary.per_profile.values())
+
+
+def test_preview_evaluates_stored_jobs_without_fetching(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.upsert_jobs([_job()])
+    source = FakeSource(error=RuntimeError("should not fetch"))
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _profile_yaml())
+    profiles = load_profiles()
+    summary = run_pipeline(
+        Settings.from_env(),
+        profiles,
+        store,
+        [source],
+        CompactRenderer(),
+        None,
+        NOW,
+        "digest@example.test",
+        fetch=False,
+    )
+    assert source.queries == []
+    assert all(result.preview is not None for result in summary.per_profile.values())
+    assert any(result.selected == 1 for result in summary.per_profile.values())
+
+
+def test_second_preview_keeps_matched_skills(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch, send=False)
+    summary, _ = _run(store, monkeypatch, send=False, fetch=False)
+    preview = summary.per_profile["backend-lead"].preview
+    assert preview is not None
+    assert "Python" in preview.text
+
+
+def test_fallback_evaluation_does_not_create_profile_links(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.upsert_jobs([_job()])
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _profile_yaml())
+    profiles = load_profiles()
+    run_pipeline(
+        Settings.from_env(),
+        profiles,
+        store,
+        [],
+        CompactRenderer(),
+        None,
+        NOW,
+        "digest@example.test",
+        fetch=False,
+    )
+    job = store.get_job("himalayas", "job-1")
+    assert job is not None and job.id is not None
+    version, fingerprint = store.profile_job_match("me", "backend-lead", job.id)
+    assert version is None and fingerprint is None
+
+
+def test_sent_evaluation_without_history_is_not_resent(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch)
+
+    class HideHistory:
+        def __init__(self, inner: SQLAlchemyStore) -> None:
+            self._inner = inner
+
+        def sent_job_ids(self, user_id: str, profile_id: str) -> set[int]:
+            return set()
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._inner, name)
+
+    hidden, notifier = _run(
+        HideHistory(store),  # type: ignore[arg-type]
+        monkeypatch,
+        sources=[FakeSource([_job()])],
+    )
+    assert all(result.selected == 0 for result in hidden.per_profile.values())
+    assert notifier is not None
+    assert all("no matches today" in email.subject for _, email in notifier.sent)
+
+
+def test_failed_query_marks_run_partial_and_sets_footer(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = FakeSource([_job()], failed_queries=1)
+    summary, notifier = _run(store, monkeypatch, sources=[source])
+    assert summary.outcome == "partial"
+    assert summary.funnel["fetch_complete"] == 0
+    assert notifier is not None
+    assert any(
+        "Himalayas was unavailable today." in email.text for _, email in notifier.sent
+    )
+
+
+def test_preview_does_not_clear_incomplete_fetch(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from job_digest.cli import _previous_fetch_incomplete
+
+    source = FakeSource([_job()], failed_queries=1)
+    _run(store, monkeypatch, sources=[source], send=False)
+    _run(store, monkeypatch, send=False, fetch=False)
+    assert _previous_fetch_incomplete(store)
+
+
+def test_preview_after_failed_fetch_keeps_source_footer(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = FakeSource([_job()], failed_queries=1)
+    _run(store, monkeypatch, sources=[source], send=False)
+    summary, _ = _run(store, monkeypatch, send=False, fetch=False)
+    preview = summary.per_profile["backend-lead"].preview
+    assert preview is not None
+    assert "Himalayas was unavailable today." in preview.text
+
+
+def test_run_records_status_counts_and_finish_time(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch)
+    recent = list(store.get_recent_runs(1))
+    assert recent
+    finished = recent[0]
+    assert finished.ended_at is not None
+    assert finished.ended_at.tzinfo is not None
+    assert finished.status_counts
+    himalayas = finished.source_stats.get("himalayas", {})
+    assert "failed_queries" in himalayas
+    assert "http_statuses" in himalayas
+    assert "duration_seconds" in himalayas
+    assert "excluded_by_gate" in finished.funnel
+
+
+def test_fetch_only_stores_jobs_and_does_not_send(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _profile_yaml())
+    profiles = load_profiles()
+    notifier = FakeNotifier()
+    summary = run_pipeline(
+        Settings.from_env(),
+        profiles,
+        store,
+        [FakeSource([_job()])],
+        CompactRenderer(),
+        notifier,
+        NOW,
+        "digest@example.test",
+        evaluate=False,
+    )
+    assert store.get_job("himalayas", "job-1") is not None
+    assert notifier.sent == []
+    assert summary.per_profile == {}

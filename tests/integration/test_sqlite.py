@@ -10,10 +10,16 @@ from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, RunRecord, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 from tests.integration.storage_contract import (
+    assert_add_sent_many_is_idempotent,
+    assert_batch_evaluation_upsert,
+    assert_batch_match_and_evaluation_reads,
+    assert_batch_upsert_keeps_same_id_across_sources,
     assert_batch_upsert_stores_every_job,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
     assert_job_round_trip,
+    assert_mark_evaluated_does_not_insert_match,
+    assert_profile_job_candidates_are_per_profile,
     assert_same_job_can_be_sent_to_two_profiles,
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
@@ -35,6 +41,7 @@ def test_migrate_fresh_database(temp_db: str) -> None:
     assert "job_evaluations" in tables
     assert "sent_history" in tables
     assert "runs" in tables
+    assert "profile_job_matches" in tables
     engine.dispose()
 
 
@@ -68,6 +75,12 @@ def test_job_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
 
 def test_batch_upsert_stores_every_job(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_batch_upsert_stores_every_job(store, sample_job)
+
+
+def test_batch_upsert_keeps_same_id_across_sources(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_batch_upsert_keeps_same_id_across_sources(store, sample_job)
 
 
 def test_failed_batch_retries_rows_and_keeps_good_ones(
@@ -131,10 +144,64 @@ def test_evaluation_round_trip(
     assert_evaluation_round_trip(store, sample_job, sample_evaluation)
 
 
+def test_batch_evaluation_upsert(
+    store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
+) -> None:
+    assert_batch_evaluation_upsert(store, sample_job, sample_evaluation)
+
+
+def test_batch_evaluation_upsert_loads_existing_rows_once(
+    store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
+) -> None:
+    from sqlalchemy import event
+
+    jobs = []
+    for index in range(3):
+        job = sample_job.model_copy(
+            update={
+                "source_job_id": f"eval-count-{index}",
+                "source_url": f"https://example.test/jobs/eval-count-{index}",
+            }
+        )
+        store.upsert_jobs([job])
+        saved = store.get_job(job.source, job.source_job_id)
+        assert saved is not None and saved.id is not None
+        jobs.append(saved)
+
+    evaluations = [
+        sample_evaluation.model_copy(update={"job_id": job.id, "fit": 50 + index})
+        for index, job in enumerate(jobs)
+        if job.id is not None
+    ]
+    selects: list[str] = []
+
+    def before_cursor_execute(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    event.listen(store._engine, "before_cursor_execute", before_cursor_execute)
+    store.upsert_evaluations(evaluations)
+    event.remove(store._engine, "before_cursor_execute", before_cursor_execute)
+    assert len(selects) == 1
+
+
 def test_sent_history_round_trip(
     store: SQLAlchemyStore, sample_job: Job, sample_sent_record: SentRecord
 ) -> None:
     assert_sent_history_round_trip(store, sample_job, sample_sent_record)
+
+
+def test_add_sent_many_is_idempotent(
+    store: SQLAlchemyStore, sample_job: Job, sample_sent_record: SentRecord
+) -> None:
+    assert_add_sent_many_is_idempotent(store, sample_job, sample_sent_record)
 
 
 def test_run_round_trip(store: SQLAlchemyStore, sample_run: RunRecord) -> None:
@@ -177,7 +244,7 @@ def test_unique_constraint_duplicate_job(
 
     jobs = list(
         store.get_jobs_for_evaluation(
-            "test-user", "backend-lead", datetime(2024, 1, 1, tzinfo=UTC), 30
+            "test-user", "backend-lead", datetime(2024, 1, 1, tzinfo=UTC)
         )
     )
     assert len(jobs) == 1
@@ -245,6 +312,24 @@ def test_evaluations_are_separate_per_profile(
 
 def test_sent_job_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_sent_job_ids_per_profile(store, sample_job)
+
+
+def test_profile_job_candidates_are_per_profile(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_profile_job_candidates_are_per_profile(store, sample_job)
+
+
+def test_mark_evaluated_does_not_insert_match(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_mark_evaluated_does_not_insert_match(store, sample_job)
+
+
+def test_batch_match_and_evaluation_reads(
+    store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
+) -> None:
+    assert_batch_match_and_evaluation_reads(store, sample_job, sample_evaluation)
 
 
 def test_migration_creates_profile_keyed_tables(temp_db: str) -> None:

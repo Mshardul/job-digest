@@ -73,8 +73,45 @@ class Storage(Protocol):
     def known_source_job_ids(self, source: str) -> set[str]: ...
 
     def get_jobs_for_evaluation(
-        self, user_id: str, profile_id: str, since: datetime, max_age_days: int
+        self, user_id: str, profile_id: str, since: datetime
     ) -> Iterable[Job]: ...
+
+    def job_ids_by_source_ids(
+        self, source: str, source_job_ids: Iterable[str]
+    ) -> dict[str, int]: ...
+
+    def link_profile_jobs(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_ids: Iterable[int],
+        seen_at: datetime,
+    ) -> None: ...
+
+    def profile_job_match(
+        self, user_id: str, profile_id: str, job_id: int
+    ) -> tuple[int | None, str | None]: ...
+
+    def profile_job_matches(
+        self, user_id: str, profile_id: str, job_ids: Iterable[int]
+    ) -> dict[int, tuple[int | None, str | None]]: ...
+
+    def mark_profile_job_evaluated(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_id: int,
+        profile_version: int,
+        fingerprint: str,
+        evaluated_at: datetime,
+    ) -> None: ...
+
+    def mark_profile_jobs_evaluated(
+        self,
+        user_id: str,
+        profile_id: str,
+        rows: Iterable[tuple[int, int, str, datetime]],
+    ) -> None: ...
 
     def upsert_evaluations(self, evaluations: Iterable[JobEvaluation]) -> None: ...
 
@@ -82,7 +119,13 @@ class Storage(Protocol):
         self, user_id: str, profile_id: str, job_id: int
     ) -> JobEvaluation | None: ...
 
+    def get_evaluations(
+        self, user_id: str, profile_id: str, job_ids: Iterable[int]
+    ) -> dict[int, JobEvaluation]: ...
+
     def add_sent(self, record: SentRecord) -> None: ...
+
+    def add_sent_many(self, records: Iterable[SentRecord]) -> None: ...
 
     def has_been_sent(self, user_id: str, profile_id: str, job_id: int) -> bool: ...
 

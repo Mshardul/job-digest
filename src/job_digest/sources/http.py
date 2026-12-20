@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -14,19 +15,33 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+Delay = float | Callable[[], float]
+
 
 class SourceError(Exception):
     """Raised when a source request fails after retries."""
+
+
+class RequestCounter:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.value = 0
+
+    def next(self) -> int:
+        with self._lock:
+            self.value += 1
+            return self.value
 
 
 class HttpClient:
     def __init__(
         self,
         user_agent: str,
-        delay_seconds: float = 2.0,
+        delay_seconds: Delay = 2.0,
         max_retries: int = 4,
         transport: httpx.BaseTransport | None = None,
         sleeper: Callable[[float], None] = time.sleep,
+        request_counter: RequestCounter | None = None,
     ) -> None:
         self._user_agent = user_agent
         self._delay_seconds = delay_seconds
@@ -38,22 +53,38 @@ class HttpClient:
             timeout=30.0,
         )
         self._made_request = False
+        self._lock = threading.Lock()
+        self._request_counter = request_counter
         self.request_count = 0
         self.last_status: int | None = None
         self.status_counts: dict[str, int] = {}
+
+    def _next_delay(self) -> float:
+        if callable(self._delay_seconds):
+            return float(self._delay_seconds())
+        return float(self._delay_seconds)
 
     def get_json(self, url: str, params: dict[str, str | int]) -> Any:
         last_error: Exception | None = None
         host = urlparse(url).netloc or "source"
         for attempt in range(self._max_retries):
-            if self._made_request and self._delay_seconds > 0:
-                logger.info("waiting %.1fs before next request", self._delay_seconds)
-                self._sleeper(self._delay_seconds)
-            self._made_request = True
-            self.request_count += 1
+            with self._lock:
+                should_wait = self._made_request
+                self._made_request = True
+                self.request_count += 1
+                request_no = (
+                    self._request_counter.next()
+                    if self._request_counter is not None
+                    else self.request_count
+                )
+            if should_wait:
+                delay = self._next_delay()
+                if delay > 0:
+                    logger.info("waiting %.1fs before next request", delay)
+                    self._sleeper(delay)
             logger.info(
                 "http request %s attempt %s to %s",
-                self.request_count,
+                request_no,
                 attempt + 1,
                 host,
             )
@@ -62,10 +93,11 @@ class HttpClient:
                 response = self._client.get(url, params=params)
             except httpx.HTTPError as exc:
                 last_error = exc
-                self.last_status = None
+                with self._lock:
+                    self.last_status = None
                 logger.info(
                     "http request %s failed after %.1fs",
-                    self.request_count,
+                    request_no,
                     time.monotonic() - started,
                 )
                 if attempt < self._max_retries - 1:
@@ -75,12 +107,13 @@ class HttpClient:
                     f"request failed after {self._max_retries} attempts"
                 ) from exc
 
-            self.last_status = response.status_code
             key = str(response.status_code)
-            self.status_counts[key] = self.status_counts.get(key, 0) + 1
+            with self._lock:
+                self.last_status = response.status_code
+                self.status_counts[key] = self.status_counts.get(key, 0) + 1
             logger.info(
                 "http request %s status %s in %.1fs",
-                self.request_count,
+                request_no,
                 response.status_code,
                 time.monotonic() - started,
             )

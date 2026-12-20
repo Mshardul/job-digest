@@ -123,6 +123,110 @@ def test_empty_page_stops() -> None:
     assert len(jobs) == 3
 
 
+def test_skips_blank_guid_and_missing_pubdate() -> None:
+    payload = _load("page_full.json")
+    jobs = payload["jobs"]
+    assert isinstance(jobs, list)
+    blank = dict(jobs[0])
+    blank["guid"] = ""
+    missing_date = dict(jobs[1])
+    missing_date.pop("pubDate")
+    payload["jobs"] = [blank, missing_date, jobs[2]]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    fetched = list(_source(handler).fetch(["backend engineer"], max_pages=1))
+    assert len(fetched) == 1
+    assert fetched[0].company == "Fabrikam"
+
+
+def test_parallel_queries_share_one_request_count_sequence() -> None:
+    import logging
+
+    payload = _load("page_full.json")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    from job_digest.sources.http import RequestCounter
+
+    counter = RequestCounter()
+
+    def make_client() -> HttpClient:
+        return HttpClient(
+            user_agent="JobDigest/0.1",
+            delay_seconds=0,
+            transport=httpx.MockTransport(handler),
+            sleeper=lambda _seconds: None,
+            request_counter=counter,
+        )
+
+    source = HimalayasSource(
+        client=make_client(),
+        client_factory=make_client,
+        is_known=lambda _source_job_id: False,
+        now=lambda: NOW,
+        max_workers=3,
+    )
+    records: list[str] = []
+    stream_handler = logging.Handler()
+
+    def emit(record: logging.LogRecord) -> None:
+        records.append(record.getMessage())
+
+    stream_handler.emit = emit  # type: ignore[method-assign]
+    log = logging.getLogger("job_digest.sources.http")
+    log.addHandler(stream_handler)
+    log.setLevel(logging.INFO)
+    try:
+        source.fetch_with_stats(["backend engineer", "tech lead"], max_pages=1)
+    finally:
+        log.removeHandler(stream_handler)
+    started = [
+        line
+        for line in records
+        if line.startswith("http request ") and "attempt" in line
+    ]
+    assert started == [
+        "http request 1 attempt 1 to himalayas.app",
+        "http request 2 attempt 1 to himalayas.app",
+    ] or started == [
+        "http request 2 attempt 1 to himalayas.app",
+        "http request 1 attempt 1 to himalayas.app",
+    ]
+
+
+def test_distinct_queries_can_run_concurrently() -> None:
+    import threading
+
+    in_flight = 0
+    max_in_flight = 0
+    lock = threading.Lock()
+    barrier = threading.Barrier(2, timeout=2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, max_in_flight
+        with lock:
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+        try:
+            barrier.wait()
+        finally:
+            with lock:
+                in_flight -= 1
+        return httpx.Response(200, json=_load("page_full.json"))
+
+    source = _source(handler)
+    jobs, stats = source.fetch_with_stats(
+        ["backend engineer", "tech lead"],
+        max_pages=1,
+    )
+    assert max_in_flight >= 2
+    assert stats.failed_queries == 0
+    assert len(jobs) >= 3
+
+
 def test_on_page_receives_each_fetched_page() -> None:
     requested: list[str] = []
     pages: list[int] = []
@@ -138,7 +242,7 @@ def test_on_page_receives_each_fetched_page() -> None:
     jobs, _stats = source.fetch_with_stats(
         ["backend engineer"],
         max_pages=2,
-        on_page=lambda page_jobs: pages.append(len(page_jobs)),
+        on_page=lambda _query, page_jobs: pages.append(len(page_jobs)),
     )
     assert requested == ["1", "2"]
     assert pages == [3, 1]

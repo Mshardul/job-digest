@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from pathlib import Path
 
 from job_digest.notifiers.registry import get_all_required_env as get_notifier_env
 from job_digest.renderers.registry import get_all_required_env as get_renderer_env
@@ -23,6 +24,8 @@ class MissingRequiredEnvVarsError(RuntimeError):
 def find_missing_env_vars(required: Iterable[str]) -> list[str]:
     missing: list[str] = []
     for name in required:
+        if name == "JOB_DIGEST_PROFILE" and Path("profile.yaml").is_file():
+            continue
         value = os.getenv(name)
         if value is None or value == "":
             missing.append(name)

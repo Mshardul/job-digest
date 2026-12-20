@@ -45,7 +45,7 @@ class Settings(BaseModel):
         default_sources: dict[str, SourceSettings] = {
             "himalayas": SourceSettings(
                 enabled=True,
-                queries=["backend engineer", "tech lead", "python"],
+                queries=["backend engineer", "tech lead"],
             ),
             "jobicy": SourceSettings(
                 enabled=True,

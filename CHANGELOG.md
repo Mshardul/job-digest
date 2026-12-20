@@ -16,6 +16,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Daily `digest.yml` workflow with manual dispatch.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.
 - Job pages are stored in batches as they arrive. A row that cannot be stored is skipped and reported; the rest of the page is kept.
+- Evaluation writes are batched, and the run logs count-only progress while profiles are scored.
+- Local `make validate`, `make dry-run` and `make run` load `.env` and `profile.yaml` without `source .env`.
+- Local make targets can fetch, preview or send separately. `preview` and `send` reuse jobs already stored.
+- Each profile evaluates only jobs returned by that profile's searches, and skips a re-score when the profile and job fingerprint are unchanged.
+- Pipeline review fixes: Actions-safe startup and validate output, skip-rescore keeps matched skills, fallback evaluation does not write search links, sent status blocks repeats, failed Himalayas queries mark the fetch incomplete, and resume ignores later preview/send runs.
+- Himalayas fetch runs up to 3 distinct queries at a time. Each query waits a random 1–2 seconds between its own requests.
 
 ### Changed
 - First deployment (v0) now includes multiple profiles, not a single search.
+- Himalayas search is per profile: common queries plus that profile's role titles and two skill-role queries. A title that matches no role tier is excluded.

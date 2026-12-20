@@ -32,7 +32,6 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.sources["himalayas"].queries == [
         "backend engineer",
         "tech lead",
-        "python",
     ]
     assert settings.sources["jobicy"].queries == [
         "industry=engineering,geo=apac",

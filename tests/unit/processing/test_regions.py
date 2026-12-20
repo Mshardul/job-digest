@@ -19,7 +19,9 @@ def test_empty_structured_list_means_worldwide() -> None:
     regions, source = resolve_regions(job)
     assert regions == ["Worldwide"]
     assert source == "structured"
-    assert is_region_eligible(regions, ["India"])
+    assert not is_region_eligible(regions, ["India"])
+    assert is_region_eligible(regions, ["India", "Worldwide"])
+    assert is_region_eligible([], ["India"])
 
 
 def test_description_keyword_us_only() -> None:

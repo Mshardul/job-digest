@@ -14,10 +14,15 @@ from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 from tests.integration.storage_contract import (
+    assert_add_sent_many_is_idempotent,
+    assert_batch_evaluation_upsert,
+    assert_batch_match_and_evaluation_reads,
     assert_batch_upsert_stores_every_job,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
     assert_job_round_trip,
+    assert_mark_evaluated_does_not_insert_match,
+    assert_profile_job_candidates_are_per_profile,
     assert_same_job_can_be_sent_to_two_profiles,
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
@@ -64,6 +69,7 @@ def test_postgres_upgrade_head() -> None:
     assert "job_evaluations" in tables
     assert "sent_history" in tables
     assert "runs" in tables
+    assert "profile_job_matches" in tables
     for table in ("job_evaluations", "sent_history"):
         columns = {column["name"] for column in inspector.get_columns(table)}
         assert "profile_id" in columns
@@ -131,10 +137,22 @@ def test_evaluation_round_trip(
     assert_evaluation_round_trip(store, sample_job, sample_evaluation)
 
 
+def test_batch_evaluation_upsert(
+    store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
+) -> None:
+    assert_batch_evaluation_upsert(store, sample_job, sample_evaluation)
+
+
 def test_sent_history_round_trip(
     store: SQLAlchemyStore, sample_job: Job, sample_sent_record: SentRecord
 ) -> None:
     assert_sent_history_round_trip(store, sample_job, sample_sent_record)
+
+
+def test_add_sent_many_is_idempotent(
+    store: SQLAlchemyStore, sample_job: Job, sample_sent_record: SentRecord
+) -> None:
+    assert_add_sent_many_is_idempotent(store, sample_job, sample_sent_record)
 
 
 def test_same_job_can_be_sent_to_two_profiles(
@@ -151,3 +169,21 @@ def test_evaluations_are_separate_per_profile(
 
 def test_sent_job_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_sent_job_ids_per_profile(store, sample_job)
+
+
+def test_profile_job_candidates_are_per_profile(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_profile_job_candidates_are_per_profile(store, sample_job)
+
+
+def test_mark_evaluated_does_not_insert_match(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_mark_evaluated_does_not_insert_match(store, sample_job)
+
+
+def test_batch_match_and_evaluation_reads(
+    store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
+) -> None:
+    assert_batch_match_and_evaluation_reads(store, sample_job, sample_evaluation)

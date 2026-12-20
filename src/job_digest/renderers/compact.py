@@ -115,7 +115,8 @@ class CompactRenderer:
             )
 
         for source in source_failures:
-            footer = f"{source} was unavailable today."
+            label = SOURCE_LABELS.get(source, source)
+            footer = f"{label} was unavailable today."
             text_lines.append(footer)
             html_lines.append(f"<p>{html.escape(footer)}</p>")
 

@@ -50,6 +50,8 @@ Agents working in this repository must not read private files.
 - **Log masking filter:** every log record passes through a filter that masks profile values from every profile, credentials and email addresses. GitHub masks registered secret values, but only exact matches; values derived from them (a single skill out of the profile YAML, a profile name, an address inside a sentence) are caught by this filter.
 - **Counts only:** logs report counts ("himalayas: 47 fetched, 12 new") and non-identifying diagnostics such as gate names with counts, HTTP status codes and durations. Never titles, companies, scores, score breakdowns or addresses. Analysis data lives in the database and is read through local commands (SPEC §10.5).
 - **Content commands refuse in Actions:** `dry-run` and any other command that prints job content detect GitHub Actions (`GITHUB_ACTIONS=true`) and exit with an error. A local `run` may list source job ids that failed to store; in Actions `run` prints only the failure count.
+- **Validate output in Actions:** `validate-profile` prints only generic success or failure plus warning and error counts. It does not print profile ids, names, or other profile detail.
+- **Startup failures:** a failed migration or database connection logs the exception class only and exits 1. The connection string is never printed.
 - **Leak test:** a test runs the pipeline on fixtures with sample profiles and fails the build if any profile value or address appears in captured log output.
 
 ## 3. Fork owners

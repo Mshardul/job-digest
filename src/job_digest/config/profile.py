@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from pydantic import (
@@ -110,6 +111,15 @@ class Profile(BaseModel):
             raise ValueError("must not contain blank values")
         return value
 
+    @field_validator("timezone")
+    @classmethod
+    def timezone_must_be_iana(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("timezone must be a valid IANA zone") from exc
+        return value
+
     @model_validator(mode="after")
     def default_skills_saturation(self) -> Profile:
         if self.skills_saturation is None:
@@ -157,6 +167,15 @@ class ProfileFile(BaseModel):
     def string_items_not_blank(cls, value: list[str]) -> list[str]:
         if any(not item.strip() for item in value):
             raise ValueError("must not contain blank values")
+        return value
+
+    @field_validator("timezone")
+    @classmethod
+    def timezone_must_be_iana(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("timezone must be a valid IANA zone") from exc
         return value
 
     @model_validator(mode="before")
