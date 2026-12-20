@@ -11,6 +11,16 @@ Job Digest lives in a public repository, and workflow logs on a public repositor
 
 None of these are ever committed, and none are ever written to workflow logs.
 
+## 1.1 Coding agents
+
+Agents working in this repository must not read private files.
+
+- Never open, print, search, summarize, or quote `.env`, `profile.yaml`, `*.db`, `*.sqlite`, or any GitHub secret value.
+- Never ask the user to paste a connection string, password, app password, or profile into chat.
+- `.env.example` and `profile.example.yaml` may be read. They contain placeholders only.
+- If a command needs a credential, name the environment variable and stop. The user sets it locally or in GitHub Secrets.
+- Do not run `cat`, `less`, `grep`, or editor reads against `.env` or `profile.yaml`, even to "check" that a value was updated.
+
 ## 2. Guards
 
 ### 2.1 Pre-commit (local, before every commit)

@@ -1,0 +1,19 @@
+---
+description: Never read .env, profile.yaml, databases, or secret values
+alwaysApply: true
+---
+
+# Never read private files
+
+Do not open, print, grep, summarize, or quote:
+
+- `.env` or any `.env.*` file except `.env.example`
+- `profile.yaml` or any real profile file except `profile.example.yaml`
+- database files (`*.db`, `*.sqlite`, `*.sqlite3`)
+- GitHub secret values, connection strings, SMTP passwords, or app passwords
+
+Do not ask the user to paste those values into chat.
+
+If a command needs a secret, name the variable (`DATABASE_URL`, `SMTP_PASSWORD`, `JOB_DIGEST_PROFILE`) and stop. The user sets it in `.env` or GitHub Secrets.
+
+`.env.example` and `profile.example.yaml` are safe to read.
