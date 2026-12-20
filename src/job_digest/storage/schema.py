@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 from alembic import command
 from alembic.config import Config
 
 from job_digest.storage.connection import create_engine_with_retry
+
+logger = logging.getLogger(__name__)
 
 
 def ensure_schema(database_url: str | None = None) -> None:
@@ -20,7 +23,9 @@ def ensure_schema(database_url: str | None = None) -> None:
     try:
         alembic_cfg = Config("alembic.ini")
         alembic_cfg.set_main_option("sqlalchemy.url", database_url)
+        logger.info("applying migrations")
         command.upgrade(alembic_cfg, "head")
+        logger.info("migrations applied")
     except Exception as e:
         raise RuntimeError(f"Schema migration failed: {e}") from e
     finally:

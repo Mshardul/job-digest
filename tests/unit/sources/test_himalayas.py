@@ -121,3 +121,25 @@ def test_empty_page_stops() -> None:
     jobs = list(_source(handler).fetch(["backend engineer"], max_pages=3))
     assert requested == ["1", "2"]
     assert len(jobs) == 3
+
+
+def test_on_page_receives_each_fetched_page() -> None:
+    requested: list[str] = []
+    pages: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = request.url.params.get("page", "1")
+        requested.append(page)
+        if page == "1":
+            return httpx.Response(200, json=_load("page_full.json"))
+        return httpx.Response(200, json=_load("page_partial.json"))
+
+    source = _source(handler)
+    jobs, _stats = source.fetch_with_stats(
+        ["backend engineer"],
+        max_pages=2,
+        on_page=lambda page_jobs: pages.append(len(page_jobs)),
+    )
+    assert requested == ["1", "2"]
+    assert pages == [3, 1]
+    assert len(jobs) == 4

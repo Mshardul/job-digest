@@ -38,6 +38,21 @@ class SentRecord(BaseModel):
     run_id: int
 
 
+class JobStoreFailure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: str
+    source_job_id: str
+    reason: str
+
+
+class UpsertJobsResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stored: int
+    failures: list[JobStoreFailure]
+
+
 class RunRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,9 +66,11 @@ class RunRecord(BaseModel):
 
 
 class Storage(Protocol):
-    def upsert_jobs(self, jobs: Iterable[Job]) -> None: ...
+    def upsert_jobs(self, jobs: Iterable[Job]) -> UpsertJobsResult: ...
 
     def get_job(self, source: str, source_job_id: str) -> Job | None: ...
+
+    def known_source_job_ids(self, source: str) -> set[str]: ...
 
     def get_jobs_for_evaluation(
         self, user_id: str, profile_id: str, since: datetime, max_age_days: int

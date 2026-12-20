@@ -83,9 +83,8 @@ class RedactionFilter(logging.Filter):
         return text
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.args:
-            record.args = tuple(self._mask(str(arg)) for arg in record.args)
-        record.msg = self._mask(str(record.msg))
+        record.msg = self._mask(record.getMessage())
+        record.args = ()
         return True
 
 

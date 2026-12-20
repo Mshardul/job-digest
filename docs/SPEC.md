@@ -85,7 +85,7 @@ Each run performs these steps in order:
 
 1. **Validate** every profile and the required environment variables; stop with a clear message if anything is missing or malformed.
 2. **Migrate** the database to the latest schema (fails loudly on error).
-3. **Fetch** listings from every enabled source (§4), once for the whole run.
+3. **Fetch** listings from every enabled source (§4), once for the whole run. Each page is stored as soon as it arrives (§10.1).
 4. **Normalize** each listing into the common job shape (§5).
 5. **Deduplicate** across sources (§5.4).
 6. **Close jobs** that disappeared from sources that return a complete feed (§5.5).
@@ -133,6 +133,8 @@ RemoteOK AND/OR remains open until that source is built.
 - Fetch one page per query, sorted by most recent.
 - Fetch the next page only if every job on the current page is new (not already stored).
 - Never fetch more than 3 pages per query (configurable cap).
+- "Already stored" is decided from jobs that were in the database at the start of the run. Writing a page during the run does not stop later pages of that same run.
+- If the previous run did not finish fetching, the next run fetches up to the page cap even when some jobs are already stored, so later pages are not skipped.
 
 ### 4.3 Etiquette
 
@@ -394,6 +396,10 @@ Everything is stored in UTC and converted to the profile's timezone (for example
 
 Every fetched job is stored, regardless of score. There is no storage threshold.
 
+Jobs are written in batches, one batch per fetched page, not one statement per job. If a batch fails, each row in that batch is retried on its own so one bad row cannot discard the others. A row that still cannot be stored is skipped; the run continues and keeps every row that succeeded. Failed rows are recorded with the source, the source job id and a reason.
+
+Source-provided strings whose length is not under our control are stored as text: `source_job_id`, URLs, titles, company names, descriptions, `employment_type`, `seniority`, `currency`, `pay_period` and `timezone_restriction`.
+
 | Table | Holds |
 |---|---|
 | `jobs` | One row per deduplicated job (fields in §5.1) |
@@ -401,7 +407,9 @@ Every fetched job is stored, regardless of score. There is no storage threshold.
 | `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
 | `runs` | One row per run: start/end time, outcome, per-source fetch stats (counts, HTTP status, duration), the funnel (§10.5), counts per status |
 
-`job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. No production database has applied the first schema yet, so v0 rewrites that initial migration in place and keeps the same revision id. A local SQLite file created before this change must be deleted.
+`job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. `source_job_id` is stored as text because some sources, including Himalayas, use a full listing URL as the id.
+
+Each run records whether fetching finished. A crash after some pages have been stored keeps those pages.
 
 ### 10.2 Statuses
 
@@ -427,6 +435,7 @@ Tuning needs data, so the database keeps what logs may not (SECURITY.md):
 
 - **Per evaluation:** the score breakdown (§7.6) and the region source (§6.2).
 - **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). Funnel counts may be kept per profile; logs still carry counts only.
+- **Store failures:** logs carry the failure count only. A local `run` or `dry-run` lists each failed source job id and the reason. These commands already refuse to run inside GitHub Actions when they print job content; `run` in Actions prints the count only.
 - **Reading it:** through local read-only CLI commands (§12), which refuse to run inside GitHub Actions.
 
 Public workflow logs carry only counts and non-identifying diagnostics such as gate names with counts, HTTP status codes and durations.

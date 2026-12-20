@@ -14,7 +14,7 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 |---|---|
 | Profiles | Shared settings plus a `profiles:` list in one file (SPEC §2.5). Each profile has `id`, `name`, `enabled` and its own `profile_version`. `run` sends only enabled profiles; `dry-run` evaluates all unless `--profile` is given |
 | Source | Himalayas only, one page per query, default queries from SPEC §4 |
-| Storage | SQLAlchemy; SQLite locally, Neon Postgres in production; jobs, evaluations, sent history, runs. Evaluations and sent history keyed by `(user_id, profile_id, job_id)` |
+| Storage | SQLAlchemy; SQLite locally, Neon Postgres in production; jobs, evaluations, sent history, runs. Evaluations and sent history keyed by `(user_id, profile_id, job_id)`. Jobs are stored in page batches; a bad row is skipped and reported, and pages already written survive a later crash |
 | Gates | region eligible (structured field first, then keywords; unknown is kept), excluded title roles, levels and languages, age ≤ 30 days, never sent to this profile before. Himalayas listings are treated as remote |
 | Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness and the language penalty deferred (`score` equals `fit`) |
 | Selection | top 10 by score, newest first on ties, recent bucket first, independently per profile |

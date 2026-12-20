@@ -74,7 +74,7 @@ Notes:
 
 ## 5. Storage
 
-- **SQLAlchemy** for all database access, with portable column types (JSON for lists) and no dialect-specific SQL, so the same code runs on any SQLAlchemy-supported database. Jobs are shared across profiles. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`.
+- **SQLAlchemy** for all database access, with portable column types (JSON for lists) and no dialect-specific SQL, so the same code runs on any SQLAlchemy-supported database. Jobs are shared across profiles. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`. Jobs are upserted in batches; a failed batch is retried row by row so one rejected value cannot roll back the page.
 - **Alembic** migrations are applied automatically at the start of every run. A failed migration stops the run and raises an alert.
 - **`DATABASE_URL`** selects the database by its URL scheme.
 - **Default production database: Neon Postgres** (free plan, no time limit, no card; the compute scales to zero after 5 minutes idle, which the connection retry below covers). Local development and tests use a plain SQLite file. Driver: `psycopg` (v3); URL form `postgresql+psycopg://...`. Turso/libSQL was considered and set aside because its SQLAlchemy dialect is experimental.

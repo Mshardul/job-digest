@@ -198,3 +198,24 @@ def assert_sent_job_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> 
 
     assert store.sent_job_ids("test-user", "a") == {job.id}
     assert store.sent_job_ids("test-user", "b") == set()
+
+
+def assert_batch_upsert_stores_every_job(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    jobs = [
+        sample_job.model_copy(
+            update={
+                "source_job_id": f"batch-{index}",
+                "source_url": f"https://example.test/jobs/batch-{index}",
+            }
+        )
+        for index in range(3)
+    ]
+    result = store.upsert_jobs(jobs)
+    assert result.stored == 3
+    assert result.failures == []
+    for job in jobs:
+        retrieved = store.get_job(job.source, job.source_job_id)
+        assert retrieved is not None
+        assert retrieved.source_job_id == job.source_job_id

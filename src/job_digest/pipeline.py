@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -18,7 +20,7 @@ from job_digest.renderers.base import Renderer
 from job_digest.renderers.message import RenderedEmail
 from job_digest.sources.base import Source
 from job_digest.sources.himalayas import SourceStats
-from job_digest.storage.base import JobEvaluation, SentRecord, Storage
+from job_digest.storage.base import JobEvaluation, JobStoreFailure, SentRecord, Storage
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ class RunSummary:
     per_profile: dict[str, ProfileResult]
     source_stats: dict[str, SourceStats]
     funnel: dict[str, int] = field(default_factory=dict)
+    store_failures: list[JobStoreFailure] = field(default_factory=list)
 
 
 def _source_stats(source: Source, jobs: list[Job], failed: bool) -> SourceStats:
@@ -103,6 +106,28 @@ def run_pipeline(
     source_stats: dict[str, SourceStats] = {}
     source_failures: list[str] = []
     failed_sources = 0
+    store_failures: list[JobStoreFailure] = []
+    stored_count = 0
+    known_before = 0
+    run = storage.start_run()
+    known_at_start = {
+        source.name: storage.known_source_job_ids(source.name) for source in sources
+    }
+
+    def store_page(page_jobs: list[Job]) -> None:
+        nonlocal stored_count, known_before
+        if not page_jobs:
+            return
+        known_ids = known_at_start.get(page_jobs[0].source, set())
+        known_before += sum(1 for job in page_jobs if job.source_job_id in known_ids)
+        result = storage.upsert_jobs(page_jobs)
+        stored_count += result.stored
+        store_failures.extend(result.failures)
+        logger.info(
+            "stored page: %s kept, %s failed",
+            result.stored,
+            len(result.failures),
+        )
 
     for source in sources:
         source_settings = settings.sources.get(source.name)
@@ -113,14 +138,29 @@ def run_pipeline(
             len(queries),
             settings.max_pages_per_query,
         )
+        page_stored = False
+
+        def on_page(page_jobs: list[Job]) -> None:
+            nonlocal page_stored
+            page_stored = True
+            fetched.extend(page_jobs)
+            store_page(page_jobs)
+
         try:
             fetch_with_stats = getattr(source, "fetch_with_stats", None)
             if callable(fetch_with_stats):
-                jobs, stats = fetch_with_stats(queries, settings.max_pages_per_query)
+                jobs, stats = _fetch_source(
+                    fetch_with_stats,
+                    queries,
+                    settings.max_pages_per_query,
+                    on_page,
+                )
             else:
                 jobs = list(source.fetch(queries, settings.max_pages_per_query))
                 stats = _source_stats(source, jobs, False)
-            fetched.extend(jobs)
+            if not page_stored:
+                fetched.extend(jobs)
+                store_page(jobs)
             source_stats[source.name] = stats
             logger.info("%s: %s fetched", source.name, len(jobs))
         except Exception:
@@ -129,29 +169,23 @@ def run_pipeline(
             source_stats[source.name] = _source_stats(source, [], True)
             logger.info("%s: fetch failed", source.name)
 
-    logger.info("storing %s fetched jobs", len(fetched))
-    known_before = 0
-    stored: list[Job] = []
-    for job in fetched:
-        existing = storage.get_job(job.source, job.source_job_id)
-        if existing is not None:
-            known_before += 1
-        storage.upsert_jobs([job])
-        saved = storage.get_job(job.source, job.source_job_id)
-        if saved is not None:
-            stored.append(saved)
     logger.info(
-        "stored jobs: %s new, %s seen", len(stored) - known_before, known_before
+        "stored jobs: %s kept, %s seen, %s failed",
+        stored_count,
+        known_before,
+        len(store_failures),
     )
 
     funnel = {
         "fetched": len(fetched),
-        "new": max(0, len(stored) - known_before),
+        "new": max(0, stored_count - known_before),
         "excluded": 0,
         "scored": 0,
         "below_min_fit": 0,
         "selected": 0,
         "sent": 0,
+        "store_failed": len(store_failures),
+        "fetch_complete": int(failed_sources == 0),
     }
     per_profile: dict[str, ProfileResult] = {}
     send_failed = False
@@ -287,14 +321,40 @@ def run_pipeline(
         outcome: Literal["ok", "partial", "failed"] = "failed"
     elif send_failed:
         outcome = "failed"
-    elif failed_sources or profile_failed:
+    elif failed_sources or profile_failed or store_failures:
         outcome = "partial"
     else:
         outcome = "ok"
+
+    run.ended_at = now
+    run.outcome = outcome
+    run.source_stats = {
+        name: {
+            "requests": stats.requests,
+            "jobs": stats.jobs,
+            "failed_queries": stats.failed_queries,
+        }
+        for name, stats in source_stats.items()
+    }
+    run.funnel = dict(funnel)
+    storage.finish_run(run)
 
     return RunSummary(
         outcome=outcome,
         per_profile=per_profile,
         source_stats=source_stats,
         funnel=funnel,
+        store_failures=store_failures,
     )
+
+
+def _fetch_source(
+    fetch_with_stats: Callable[..., tuple[list[Job], SourceStats]],
+    queries: list[str],
+    max_pages: int,
+    on_page: Callable[[list[Job]], None],
+) -> tuple[list[Job], SourceStats]:
+    parameters = inspect.signature(fetch_with_stats).parameters
+    if "on_page" in parameters:
+        return fetch_with_stats(queries, max_pages, on_page=on_page)
+    return fetch_with_stats(queries, max_pages)

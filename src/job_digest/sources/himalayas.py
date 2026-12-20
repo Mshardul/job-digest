@@ -153,7 +153,10 @@ class HimalayasSource:
         return jobs
 
     def fetch_with_stats(
-        self, queries: list[str], max_pages: int
+        self,
+        queries: list[str],
+        max_pages: int,
+        on_page: Callable[[list[Job]], None] | None = None,
     ) -> tuple[list[Job], SourceStats]:
         jobs: list[Job] = []
         seen: set[str] = set()
@@ -163,7 +166,7 @@ class HimalayasSource:
 
         for query in queries:
             try:
-                jobs.extend(self._fetch_query(query, max_pages, seen))
+                jobs.extend(self._fetch_query(query, max_pages, seen, on_page))
             except SourceError:
                 stats.failed_queries += 1
 
@@ -176,7 +179,13 @@ class HimalayasSource:
         }
         return jobs, stats
 
-    def _fetch_query(self, query: str, max_pages: int, seen: set[str]) -> list[Job]:
+    def _fetch_query(
+        self,
+        query: str,
+        max_pages: int,
+        seen: set[str],
+        on_page: Callable[[list[Job]], None] | None = None,
+    ) -> list[Job]:
         collected: list[Job] = []
         now = self._now()
         for page in range(1, max_pages + 1):
@@ -200,6 +209,8 @@ class HimalayasSource:
                 if self._is_known(job.source_job_id):
                     saw_known = True
             collected.extend(page_jobs)
+            if on_page is not None and page_jobs:
+                on_page(page_jobs)
             if saw_known:
                 break
         return collected

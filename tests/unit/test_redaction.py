@@ -207,6 +207,26 @@ def test_format_args_masked(sample_profiles: list[Profile]) -> None:
     assert "***" in output
 
 
+def test_numeric_format_args_survive_redaction(sample_profiles: list[Profile]) -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    filter = RedactionFilter(sample_profiles)
+    handler.addFilter(filter)
+    handler.setFormatter(
+        RedactingFormatter(filter, "%(levelname)s %(name)s %(message)s")
+    )
+    logger = logging.getLogger("test_numeric_args")
+    logger.handlers.clear()
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+    logger.info("http request %s status %s in %.1fs", 1, 200, 0.15)
+
+    output = stream.getvalue()
+    assert "Logging error" not in output
+    assert "http request 1 status 200 in 0.1s" in output
+
+
 def test_profile_id_and_name_are_masked(sample_profiles: list[Profile]) -> None:
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)

@@ -66,6 +66,14 @@ def _enabled_source_names(settings: Settings) -> list[str]:
     ]
 
 
+def _previous_fetch_incomplete(store: storage_pkg.SQLAlchemyStore) -> bool:
+    recent = list(store.get_recent_runs(1))
+    if not recent:
+        return False
+    last = recent[0]
+    return last.outcome == "running" or not last.funnel.get("fetch_complete", 1)
+
+
 def _build_sources(
     settings: Settings, store: storage_pkg.SQLAlchemyStore
 ) -> list[sources.Source]:
@@ -73,9 +81,11 @@ def _build_sources(
         user_agent="JobDigest/0.1 (+https://github.com/Mshardul/job-digest)"
     )
     built: list[sources.Source] = []
+    resume = _previous_fetch_incomplete(store)
+    known_ids = set() if resume else store.known_source_job_ids("himalayas")
 
     def is_known(source_job_id: str) -> bool:
-        return store.get_job("himalayas", source_job_id) is not None
+        return source_job_id in known_ids
 
     for name in _enabled_source_names(settings):
         if name != "himalayas":
@@ -125,8 +135,10 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
     logger = logging.getLogger(__name__)
     logger.info("migrating database")
     ensure_schema()
+    setup_logging(_load_profiles_for_logging())
     logger.info("opening database")
     store = storage_pkg.SQLAlchemyStore(settings)
+    setup_logging(_load_profiles_for_logging())
     logger.info("database ready")
     renderer = renderers.CompactRenderer()
     notifier = None if dry_run else notifiers.SmtpNotifier()
@@ -142,15 +154,28 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
             datetime.now(UTC),
             notify_to,
         )
+    except Exception as exc:
+        logger.error("pipeline failed: %s", exc.__class__.__name__)
+        if exc.__class__.__name__ == "DataError":
+            logger.error("database rejected a stored value; schema may be too narrow")
+        return 1
     finally:
         store.close()
+
+    if summary.store_failures:
+        logger.info("store failures: %s", len(summary.store_failures))
+        if os.getenv("GITHUB_ACTIONS") != "true":
+            for failure in summary.store_failures:
+                print(
+                    f"could not store {failure.source} "
+                    f"{failure.source_job_id}: {failure.reason}"
+                )
 
     if dry_run:
         for result in summary.per_profile.values():
             if result.preview is not None:
                 print(result.preview.subject)
                 print(result.preview.text)
-        return 0
     return 0 if summary.outcome == "ok" else 1
 
 

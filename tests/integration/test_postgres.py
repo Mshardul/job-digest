@@ -14,6 +14,7 @@ from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 from tests.integration.storage_contract import (
+    assert_batch_upsert_stores_every_job,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
     assert_job_round_trip,
@@ -73,6 +74,55 @@ def test_postgres_upgrade_head() -> None:
 
 def test_job_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_job_round_trip(store, sample_job)
+
+
+def test_batch_upsert_stores_every_job(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_batch_upsert_stores_every_job(store, sample_job)
+
+
+def test_batch_upsert_isolates_a_rejected_row(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    good_a = sample_job.model_copy(
+        update={
+            "source_job_id": "good-a",
+            "source_url": "https://example.test/jobs/good-a",
+        }
+    )
+    bad = sample_job.model_copy(
+        update={
+            "source_job_id": "bad-row",
+            "source_url": "https://example.test/jobs/bad-row",
+            "pay_min": 3_000_000_000,
+        }
+    )
+    good_b = sample_job.model_copy(
+        update={
+            "source_job_id": "good-b",
+            "source_url": "https://example.test/jobs/good-b",
+        }
+    )
+
+    result = store.upsert_jobs([good_a, bad, good_b])
+
+    assert store.get_job("himalayas", "good-a") is not None
+    assert store.get_job("himalayas", "good-b") is not None
+    assert store.get_job("himalayas", "bad-row") is None
+    assert result.stored == 2
+    assert len(result.failures) == 1
+    assert result.failures[0].source_job_id == "bad-row"
+    assert result.failures[0].reason
+
+
+def test_long_source_job_id_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
+    long_id = "https://example.test/jobs/" + ("a" * 120)
+    job = sample_job.model_copy(
+        update={"source_job_id": long_id, "source_url": long_id}
+    )
+    store.upsert_jobs([job])
+    retrieved = store.get_job(job.source, long_id)
+    assert retrieved is not None
+    assert retrieved.source_job_id == long_id
 
 
 def test_evaluation_round_trip(

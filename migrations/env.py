@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from logging.config import fileConfig
@@ -16,7 +17,9 @@ from job_digest.storage.tables import Base
 config = context.config
 
 if config.config_file_name is not None:
+    # Keep application INFO logs visible after Alembic reconfigures logging.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
+    logging.getLogger().setLevel(logging.INFO)
 
 database_url = os.getenv("DATABASE_URL")
 if database_url:

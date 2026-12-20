@@ -83,6 +83,22 @@ class FakeSource:
             raise self.error
         return list(self.jobs)
 
+    def fetch_with_stats(
+        self,
+        queries: list[str],
+        max_pages: int,
+        on_page: object | None = None,
+    ) -> tuple[list[Job], object]:
+        from job_digest.sources.himalayas import SourceStats
+
+        if self.error and not self.jobs:
+            raise self.error
+        if on_page is not None:
+            on_page(list(self.jobs))  # type: ignore[operator]
+        if self.error:
+            raise self.error
+        return list(self.jobs), SourceStats(jobs=len(self.jobs))
+
 
 class FakeNotifier:
     def __init__(self, error: Exception | None = None) -> None:
@@ -230,6 +246,61 @@ def test_only_enabled_profiles_sent_by_run(
     )
     assert "platform" not in summary.per_profile
     assert len(notifier.sent) == 1
+
+
+def test_page_is_stored_before_later_fetch_failure(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = FakeSource([_job("kept")], error=RuntimeError("page 2 failed"))
+    summary, _ = _run(store, monkeypatch, sources=[source])
+    saved = store.get_job("himalayas", "kept")
+    assert saved is not None
+    assert summary.outcome == "failed"
+
+
+def test_store_failure_keeps_other_jobs_and_is_reported(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class RejectOneStore:
+        def __init__(self, inner: SQLAlchemyStore) -> None:
+            self._inner = inner
+
+        def upsert_jobs(self, jobs: Iterable[Job]) -> object:
+            jobs = list(jobs)
+            kept = [job for job in jobs if job.source_job_id != "bad-row"]
+            result = self._inner.upsert_jobs(kept)
+            from job_digest.storage.base import JobStoreFailure, UpsertJobsResult
+
+            failures = [
+                JobStoreFailure(
+                    source="himalayas",
+                    source_job_id="bad-row",
+                    reason="DataError",
+                )
+            ]
+            stored = result.stored if hasattr(result, "stored") else len(kept)
+            return UpsertJobsResult(stored=stored, failures=failures)
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._inner, name)
+
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", _profile_yaml())
+    profiles = load_profiles()
+    summary = run_pipeline(
+        Settings.from_env(),
+        profiles,
+        RejectOneStore(store),  # type: ignore[arg-type]
+        [FakeSource([_job("good-row"), _job("bad-row")])],
+        CompactRenderer(),
+        FakeNotifier(),
+        NOW,
+        "digest@example.test",
+    )
+    assert store.get_job("himalayas", "good-row") is not None
+    assert store.get_job("himalayas", "bad-row") is None
+    assert summary.outcome == "partial"
+    assert len(summary.store_failures) == 1
+    assert summary.store_failures[0].source_job_id == "bad-row"
 
 
 def test_dry_run_sends_nothing_and_returns_previews(

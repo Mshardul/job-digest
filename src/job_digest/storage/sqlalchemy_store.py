@@ -12,8 +12,10 @@ from job_digest.config.settings import Settings
 from job_digest.models.job import Job
 from job_digest.storage.base import (
     JobEvaluation,
+    JobStoreFailure,
     RunRecord,
     SentRecord,
+    UpsertJobsResult,
 )
 from job_digest.storage.connection import (
     create_engine_with_retry,
@@ -40,63 +42,56 @@ class SQLAlchemyStore:
         maybe_warmup(self._engine, settings)
         ensure_schema(database_url)
 
-    def upsert_jobs(self, jobs: Iterable[Job]) -> None:
+    def upsert_jobs(self, jobs: Iterable[Job]) -> UpsertJobsResult:
+        batch = _dedupe_jobs(list(jobs))
+        if not batch:
+            return UpsertJobsResult(stored=0, failures=[])
+        try:
+            self._write_job_batch(batch)
+            return UpsertJobsResult(stored=len(batch), failures=[])
+        except Exception:
+            stored = 0
+            failures: list[JobStoreFailure] = []
+            for job in batch:
+                try:
+                    self._write_job_batch([job])
+                    stored += 1
+                except Exception as exc:
+                    failures.append(
+                        JobStoreFailure(
+                            source=job.source,
+                            source_job_id=job.source_job_id,
+                            reason=_store_reason(exc),
+                        )
+                    )
+            return UpsertJobsResult(stored=stored, failures=failures)
+
+    def _write_job_batch(self, jobs: list[Job]) -> None:
         with session_scope(self._engine) as session:  # type: Session
-            for job in jobs:
-                existing = session.execute(
+            rows = (
+                session.execute(
                     select(JobTable).where(
-                        JobTable.source == job.source,
-                        JobTable.source_job_id == job.source_job_id,
+                        JobTable.source.in_({job.source for job in jobs}),
+                        JobTable.source_job_id.in_({job.source_job_id for job in jobs}),
                     )
-                ).scalar_one_or_none()
-                if existing:
-                    existing.source_url = job.source_url
-                    existing.apply_url = job.apply_url
-                    existing.title = job.title
-                    existing.title_normalized = job.title_normalized
-                    existing.company = job.company
-                    existing.company_normalized = job.company_normalized
-                    existing.employment_type = job.employment_type
-                    existing.seniority = job.seniority
-                    existing.regions = job.regions
-                    existing.timezone_restriction = job.timezone_restriction
-                    existing.pay_min = job.pay_min
-                    existing.pay_max = job.pay_max
-                    existing.currency = job.currency
-                    existing.pay_period = job.pay_period
-                    existing.pay_raw = job.pay_raw
-                    existing.posted_at = job.posted_at
-                    existing.last_seen_at = job.last_seen_at
-                    existing.description = job.description
-                    existing.tags = job.tags
-                    existing.also_on = job.also_on
+                )
+                .scalars()
+                .all()
+            )
+            existing = {(row.source, row.source_job_id): row for row in rows}
+            for job in jobs:
+                row = existing.get((job.source, job.source_job_id))
+                if row is None:
+                    session.add(_job_to_row(job))
                 else:
-                    new_job = JobTable(
-                        source=job.source,
-                        source_job_id=job.source_job_id,
-                        source_url=job.source_url,
-                        apply_url=job.apply_url,
-                        title=job.title,
-                        title_normalized=job.title_normalized,
-                        company=job.company,
-                        company_normalized=job.company_normalized,
-                        employment_type=job.employment_type,
-                        seniority=job.seniority,
-                        regions=job.regions,
-                        timezone_restriction=job.timezone_restriction,
-                        pay_min=job.pay_min,
-                        pay_max=job.pay_max,
-                        currency=job.currency,
-                        pay_period=job.pay_period,
-                        pay_raw=job.pay_raw,
-                        posted_at=job.posted_at,
-                        first_seen_at=job.first_seen_at,
-                        last_seen_at=job.last_seen_at,
-                        description=job.description,
-                        tags=job.tags,
-                        also_on=job.also_on,
-                    )
-                    session.add(new_job)
+                    _update_job_row(row, job)
+
+    def known_source_job_ids(self, source: str) -> set[str]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(JobTable.source_job_id).where(JobTable.source == source)
+            ).scalars()
+            return set(rows)
 
     def get_job(self, source: str, source_job_id: str) -> Job | None:
         with session_scope(self._engine) as session:  # type: Session
@@ -313,3 +308,69 @@ class SQLAlchemyStore:
             tags=row.tags,
             also_on=row.also_on,
         )
+
+
+def _dedupe_jobs(jobs: list[Job]) -> list[Job]:
+    latest: dict[tuple[str, str], Job] = {}
+    for job in jobs:
+        latest[(job.source, job.source_job_id)] = job
+    return list(latest.values())
+
+
+def _store_reason(exc: Exception) -> str:
+    orig = getattr(exc, "orig", None)
+    detail = str(orig if orig is not None else exc).splitlines()[0]
+    if not detail:
+        return exc.__class__.__name__
+    return f"{exc.__class__.__name__}: {detail}"[:240]
+
+
+def _update_job_row(row: JobTable, job: Job) -> None:
+    row.source_url = job.source_url
+    row.apply_url = job.apply_url
+    row.title = job.title
+    row.title_normalized = job.title_normalized
+    row.company = job.company
+    row.company_normalized = job.company_normalized
+    row.employment_type = job.employment_type
+    row.seniority = job.seniority
+    row.regions = job.regions
+    row.timezone_restriction = job.timezone_restriction
+    row.pay_min = job.pay_min
+    row.pay_max = job.pay_max
+    row.currency = job.currency
+    row.pay_period = job.pay_period
+    row.pay_raw = job.pay_raw
+    row.posted_at = job.posted_at
+    row.last_seen_at = job.last_seen_at
+    row.description = job.description
+    row.tags = job.tags
+    row.also_on = job.also_on
+
+
+def _job_to_row(job: Job) -> JobTable:
+    return JobTable(
+        source=job.source,
+        source_job_id=job.source_job_id,
+        source_url=job.source_url,
+        apply_url=job.apply_url,
+        title=job.title,
+        title_normalized=job.title_normalized,
+        company=job.company,
+        company_normalized=job.company_normalized,
+        employment_type=job.employment_type,
+        seniority=job.seniority,
+        regions=job.regions,
+        timezone_restriction=job.timezone_restriction,
+        pay_min=job.pay_min,
+        pay_max=job.pay_max,
+        currency=job.currency,
+        pay_period=job.pay_period,
+        pay_raw=job.pay_raw,
+        posted_at=job.posted_at,
+        first_seen_at=job.first_seen_at,
+        last_seen_at=job.last_seen_at,
+        description=job.description,
+        tags=job.tags,
+        also_on=job.also_on,
+    )

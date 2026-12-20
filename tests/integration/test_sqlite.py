@@ -10,6 +10,7 @@ from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, RunRecord, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 from tests.integration.storage_contract import (
+    assert_batch_upsert_stores_every_job,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
     assert_job_round_trip,
@@ -63,6 +64,65 @@ def test_upgrade_and_downgrade(temp_db: str) -> None:
 
 def test_job_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_job_round_trip(store, sample_job)
+
+
+def test_batch_upsert_stores_every_job(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_batch_upsert_stores_every_job(store, sample_job)
+
+
+def test_failed_batch_retries_rows_and_keeps_good_ones(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    good_a = sample_job.model_copy(
+        update={
+            "source_job_id": "good-a",
+            "source_url": "https://example.test/jobs/good-a",
+        }
+    )
+    bad = sample_job.model_copy(
+        update={
+            "source_job_id": "bad-row",
+            "source_url": "https://example.test/jobs/bad-row",
+        }
+    )
+    good_b = sample_job.model_copy(
+        update={
+            "source_job_id": "good-b",
+            "source_url": "https://example.test/jobs/good-b",
+        }
+    )
+    original = store._write_job_batch
+
+    def write_job_batch(jobs: list[Job]) -> None:
+        if len(jobs) > 1:
+            raise RuntimeError("batch failed")
+        if jobs[0].source_job_id == "bad-row":
+            raise RuntimeError("row failed")
+        original(jobs)
+
+    store._write_job_batch = write_job_batch  # type: ignore[method-assign]
+    result = store.upsert_jobs([good_a, bad, good_b])
+
+    assert store.get_job("himalayas", "good-a") is not None
+    assert store.get_job("himalayas", "good-b") is not None
+    assert store.get_job("himalayas", "bad-row") is None
+    assert result.stored == 2
+    assert len(result.failures) == 1
+    assert result.failures[0].source_job_id == "bad-row"
+    assert "row failed" in result.failures[0].reason
+
+
+def test_source_job_id_column_accepts_listing_urls(temp_db: str) -> None:
+    from sqlalchemy import create_engine, inspect
+
+    os.environ["DATABASE_URL"] = temp_db
+    store = SQLAlchemyStore(Settings.from_env())
+    store.close()
+    engine = create_engine(temp_db)
+    columns = {column["name"]: column for column in inspect(engine).get_columns("jobs")}
+    length = getattr(columns["source_job_id"]["type"], "length", None)
+    engine.dispose()
+    assert length is None or length >= 512
 
 
 def test_evaluation_round_trip(
