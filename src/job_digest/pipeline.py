@@ -107,6 +107,12 @@ def run_pipeline(
     for source in sources:
         source_settings = settings.sources.get(source.name)
         queries = source_settings.queries if source_settings else []
+        logger.info(
+            "fetching %s: %s queries, max %s pages",
+            source.name,
+            len(queries),
+            settings.max_pages_per_query,
+        )
         try:
             fetch_with_stats = getattr(source, "fetch_with_stats", None)
             if callable(fetch_with_stats):
@@ -123,6 +129,7 @@ def run_pipeline(
             source_stats[source.name] = _source_stats(source, [], True)
             logger.info("%s: fetch failed", source.name)
 
+    logger.info("storing %s fetched jobs", len(fetched))
     known_before = 0
     stored: list[Job] = []
     for job in fetched:
@@ -151,6 +158,7 @@ def run_pipeline(
     profile_failed = False
     since = now - timedelta(days=settings.max_age_days)
 
+    logger.info("evaluating %s profiles", len(profiles))
     for profile in profiles:
         try:
             sent_ids = storage.sent_job_ids(profile.user_id, profile.id)

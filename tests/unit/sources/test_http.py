@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import httpx
 import pytest
 
@@ -56,3 +58,36 @@ def test_gives_up_after_max_retries_raises_source_error() -> None:
     )
     with pytest.raises(SourceError):
         client.get_json("https://example.test/jobs", {"page": 1})
+
+
+def test_request_progress_logs_status_without_query() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True})
+
+    client = HttpClient(
+        user_agent="JobDigest/0.1",
+        delay_seconds=0,
+        transport=httpx.MockTransport(handler),
+    )
+    stream_handler = logging.Handler()
+    records: list[str] = []
+
+    def emit(record: logging.LogRecord) -> None:
+        records.append(record.getMessage())
+
+    stream_handler.emit = emit  # type: ignore[method-assign]
+    log = logging.getLogger("job_digest.sources.http")
+    log.disabled = False
+    log.addHandler(stream_handler)
+    log.setLevel(logging.INFO)
+    try:
+        client.get_json(
+            "https://example.test/jobs",
+            {"q": "secret-query-value", "page": 1},
+        )
+    finally:
+        log.removeHandler(stream_handler)
+    text = "\n".join(records)
+    assert "http request 1" in text
+    assert "status 200" in text
+    assert "secret-query-value" not in text

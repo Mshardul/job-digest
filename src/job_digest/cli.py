@@ -122,8 +122,12 @@ def _run_command(*, dry_run: bool, profile_ids: list[str] | None) -> int:
     else:
         profiles = [profile for profile in profiles if profile.enabled]
 
+    logger = logging.getLogger(__name__)
+    logger.info("migrating database")
     ensure_schema()
+    logger.info("opening database")
     store = storage_pkg.SQLAlchemyStore(settings)
+    logger.info("database ready")
     renderer = renderers.CompactRenderer()
     notifier = None if dry_run else notifiers.SmtpNotifier()
     notify_to = os.getenv("NOTIFY_TO", "")
