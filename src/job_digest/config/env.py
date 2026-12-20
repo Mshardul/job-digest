@@ -5,6 +5,11 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable
 
+from job_digest.notifiers.registry import get_all_required_env as get_notifier_env
+from job_digest.renderers.registry import get_all_required_env as get_renderer_env
+from job_digest.sources.registry import get_all_required_env as get_source_env
+from job_digest.storage.registry import get_all_required_env as get_storage_env
+
 
 class MissingRequiredEnvVarsError(RuntimeError):
     """Raised when required environment variables are missing."""
@@ -28,3 +33,18 @@ def ensure_required_env_vars(required: Iterable[str]) -> None:
     missing = find_missing_env_vars(required)
     if missing:
         raise MissingRequiredEnvVarsError(missing)
+
+
+def collect_required_env(
+    source_names: Iterable[str],
+    storage_name: str,
+    notifier_names: Iterable[str],
+    renderer_name: str,
+) -> set[str]:
+    required: set[str] = set()
+    required.update(get_source_env(source_names))
+    required.update(get_storage_env([storage_name]))
+    required.update(get_notifier_env(notifier_names))
+    required.update(get_renderer_env([renderer_name]))
+    required.add("JOB_DIGEST_PROFILE")
+    return required
