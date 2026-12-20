@@ -111,7 +111,7 @@ class SQLAlchemyStore:
             return self._row_to_job(row)
 
     def get_jobs_for_evaluation(
-        self, user_id: str, since: datetime, max_age_days: int
+        self, user_id: str, profile_id: str, since: datetime, max_age_days: int
     ) -> Iterable[Job]:
         with session_scope(self._engine) as session:  # type: Session
             rows = (
@@ -131,6 +131,7 @@ class SQLAlchemyStore:
                 existing = session.execute(
                     select(JobEvaluationTable).where(
                         JobEvaluationTable.user_id == eval.user_id,
+                        JobEvaluationTable.profile_id == eval.profile_id,
                         JobEvaluationTable.job_id == eval.job_id,
                     )
                 ).scalar_one_or_none()
@@ -147,6 +148,7 @@ class SQLAlchemyStore:
                 else:
                     new_eval = JobEvaluationTable(
                         user_id=eval.user_id,
+                        profile_id=eval.profile_id,
                         job_id=eval.job_id,
                         status=eval.status,
                         fit=eval.fit,
@@ -160,11 +162,14 @@ class SQLAlchemyStore:
                     )
                     session.add(new_eval)
 
-    def get_evaluation(self, user_id: str, job_id: int) -> JobEvaluation | None:
+    def get_evaluation(
+        self, user_id: str, profile_id: str, job_id: int
+    ) -> JobEvaluation | None:
         with session_scope(self._engine) as session:  # type: Session
             row = session.execute(
                 select(JobEvaluationTable).where(
                     JobEvaluationTable.user_id == user_id,
+                    JobEvaluationTable.profile_id == profile_id,
                     JobEvaluationTable.job_id == job_id,
                 )
             ).scalar_one_or_none()
@@ -172,6 +177,7 @@ class SQLAlchemyStore:
                 return None
             return JobEvaluation(
                 user_id=row.user_id,
+                profile_id=row.profile_id,
                 job_id=row.job_id,
                 status=row.status,  # type: ignore[arg-type]
                 fit=row.fit,
@@ -188,21 +194,33 @@ class SQLAlchemyStore:
         with session_scope(self._engine) as session:  # type: Session
             sent = SentHistoryTable(
                 user_id=record.user_id,
+                profile_id=record.profile_id,
                 job_id=record.job_id,
                 sent_at=record.sent_at,
                 run_id=record.run_id,
             )
             session.add(sent)
 
-    def has_been_sent(self, user_id: str, job_id: int) -> bool:
+    def has_been_sent(self, user_id: str, profile_id: str, job_id: int) -> bool:
         with session_scope(self._engine) as session:  # type: Session
             row = session.execute(
                 select(SentHistoryTable).where(
                     SentHistoryTable.user_id == user_id,
+                    SentHistoryTable.profile_id == profile_id,
                     SentHistoryTable.job_id == job_id,
                 )
             ).scalar_one_or_none()
             return row is not None
+
+    def sent_job_ids(self, user_id: str, profile_id: str) -> set[int]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(SentHistoryTable.job_id).where(
+                    SentHistoryTable.user_id == user_id,
+                    SentHistoryTable.profile_id == profile_id,
+                )
+            ).scalars()
+            return set(rows)
 
     def start_run(self) -> RunRecord:
         with session_scope(self._engine) as session:  # type: Session

@@ -77,11 +77,9 @@
 **Files:**
 - Create: `profile.yaml` (git-ignored)
 
-- [ ] **Step 1: Build `profile.yaml`** from the data the user pasted in the conversation: three profiles (`backend-lead`, `eng-manager`, `ai-backend`; names `Backend Lead`, `Eng Manager`, `AI Backend`), regions India/APAC/Asia/Worldwide/Anywhere/Global, `min_fit: 45`, tier points 40/30/18, `skills_saturation: 40`, `require_near` and `case_sensitive` on `Go`, shared and per-profile exclusions as in the spec.
-- [ ] **Step 2: Run** `uv run job-digest validate-profile`. Expected: `Profile is valid.` with no errors.
-- [ ] **Step 3: Run** `git check-ignore profile.yaml` (prints the path) and `git status --short` (must not list it).
-
-Blocked: the real profile data is not in this conversation, and `profile.yaml` is not in the working tree. Do not invent a private profile.
+- [x] **Step 1: Build `profile.yaml`** from the data the user pasted in the conversation: three profiles (`backend-lead`, `eng-manager`, `ai-backend`; names `Backend Lead`, `Eng Manager`, `AI Backend`), regions India/APAC/Asia/Worldwide/Anywhere/Global, `min_fit: 45`, tier points 40/30/18, `skills_saturation: 40`, `require_near` and `case_sensitive` on `Go`, shared and per-profile exclusions as in the spec.
+- [x] **Step 2: Run** `uv run job-digest validate-profile`. Expected: `Profile is valid.` with no errors.
+- [x] **Step 3: Run** `git check-ignore profile.yaml` (prints the path) and `git status --short` (must not list it).
 
 ### Task 5: Verify and stage
 

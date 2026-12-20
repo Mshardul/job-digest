@@ -41,7 +41,7 @@
 
 ### Task 1: Multi-profile configuration
 
-Execute [docs/superpowers/plans/2026-12-20-multi-profile.md](2026-12-20-multi-profile.md) in full, with this amendment: each profile entry gains `enabled: bool = True` (decision 2), carried onto the merged `Profile`, and `validate-profile` warns when no profile is enabled.
+- [x] Execute [docs/superpowers/plans/2026-12-20-multi-profile.md](2026-12-20-multi-profile.md) in full, with this amendment: each profile entry gains `enabled: bool = True` (decision 2), carried onto the merged `Profile`, and `validate-profile` warns when no profile is enabled.
 
 **Produces:** `load_profiles() -> list[Profile]`; `Profile` has `id`, `name`, `enabled`, `user_id`, `profile_version`, `timezone`, `eligible_regions`, `role_tiers`, `skills`, `skills_saturation`, `exclude`, `primary_languages`, `scoring`, `min_fit`.
 
@@ -55,10 +55,10 @@ Execute [docs/superpowers/plans/2026-12-20-multi-profile.md](2026-12-20-multi-pr
 **Interfaces:**
 - Produces (all `user_id`-keyed methods gain `profile_id: str` directly after `user_id`): `JobEvaluation.profile_id`, `SentRecord.profile_id`, `get_jobs_for_evaluation(user_id, profile_id, since, max_age_days)`, `get_evaluation(user_id, profile_id, job_id)`, `has_been_sent(user_id, profile_id, job_id)`. New method `sent_job_ids(user_id: str, profile_id: str) -> set[int]` for bulk gate checks.
 
-- [ ] **Step 1: Write failing tests**: `test_same_job_can_be_sent_to_two_profiles` (same job, profiles `a` and `b`: both `add_sent` succeed, `has_been_sent` true for each, false for a third), `test_evaluations_are_separate_per_profile`, `test_sent_job_ids_per_profile`, `test_migration_creates_profile_keyed_tables` (upgrade head on an empty SQLite file; both tables have `profile_id` and a three-column primary key).
-- [ ] **Step 2: Run** `uv run pytest tests/integration/test_sqlite.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** the edited initial migration (primary keys become `(user_id, profile_id, job_id)`; no batch mode needed), the table columns (`String(64)`), the pydantic models and store methods.
-- [ ] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
+- [x] **Step 1: Write failing tests**: `test_same_job_can_be_sent_to_two_profiles` (same job, profiles `a` and `b`: both `add_sent` succeed, `has_been_sent` true for each, false for a third), `test_evaluations_are_separate_per_profile`, `test_sent_job_ids_per_profile`, `test_migration_creates_profile_keyed_tables` (upgrade head on an empty SQLite file; both tables have `profile_id` and a three-column primary key).
+- [x] **Step 2: Run** `uv run pytest tests/integration/test_sqlite.py -v`. Expected: FAIL.
+- [x] **Step 3: Implement** the edited initial migration (primary keys become `(user_id, profile_id, job_id)`; no batch mode needed), the table columns (`String(64)`), the pydantic models and store methods.
+- [x] **Step 4: Run** `uv run pytest -q`. Expected: PASS.
 
 ### Task 3: Postgres support and CI
 
@@ -69,10 +69,10 @@ Execute [docs/superpowers/plans/2026-12-20-multi-profile.md](2026-12-20-multi-pr
 **Interfaces:**
 - Consumes: `SQLAlchemyStore` from Task 2.
 
-- [ ] **Step 1: Add dependency** `psycopg[binary]>=3` to `dependencies` in `pyproject.toml`; run `uv lock`.
-- [ ] **Step 2: Write `tests/integration/test_postgres.py`**: reuse the SQLite test bodies via a shared fixture parametrized by `DATABASE_URL`; skip when `JOB_DIGEST_TEST_POSTGRES_URL` is unset. Assert `upgrade head`, upsert, evaluation and sent-history round trips.
-- [ ] **Step 3: CI**: add a `postgres:16` service container to the `checks` job in `ci.yml` (pin the image by digest, matching how actions are pinned) and set `JOB_DIGEST_TEST_POSTGRES_URL=postgresql+psycopg://...` for the pytest step.
-- [ ] **Step 4: Verify** locally with a throwaway container if Docker exists, otherwise note that CI is the check. Run `uv run pytest -q`. Expected: PASS (Postgres test skipped locally without the URL).
+- [x] **Step 1: Add dependency** `psycopg[binary]>=3` to `dependencies` in `pyproject.toml`; run `uv lock`.
+- [x] **Step 2: Write `tests/integration/test_postgres.py`**: reuse the SQLite test bodies via a shared fixture parametrized by `DATABASE_URL`; skip when `JOB_DIGEST_TEST_POSTGRES_URL` is unset. Assert `upgrade head`, upsert, evaluation and sent-history round trips.
+- [x] **Step 3: CI**: add a `postgres:16` service container to the `checks` job in `ci.yml` (pin the image by digest, matching how actions are pinned) and set `JOB_DIGEST_TEST_POSTGRES_URL=postgresql+psycopg://...` for the pytest step.
+- [x] **Step 4: Verify** locally with a throwaway container if Docker exists, otherwise note that CI is the check. Run `uv run pytest -q`. Expected: PASS (Postgres test skipped locally without the URL). Docker was not available locally; Postgres tests skipped. CI is the check.
 
 ### Task 4: HTTP client, normalization and the Himalayas adapter
 

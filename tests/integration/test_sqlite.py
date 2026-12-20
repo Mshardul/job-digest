@@ -3,101 +3,20 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from datetime import UTC, datetime
-
-import pytest
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, RunRecord, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
-
-
-@pytest.fixture
-def temp_db() -> str:
-    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-        db_path = f.name
-    yield f"sqlite:///{db_path}"
-    os.unlink(db_path)
-
-
-@pytest.fixture
-def store(temp_db: str) -> SQLAlchemyStore:
-    os.environ["DATABASE_URL"] = temp_db
-    settings = Settings.from_env()
-    store = SQLAlchemyStore(settings)
-    yield store
-    store.close()
-
-
-@pytest.fixture
-def sample_job() -> Job:
-    return Job(
-        source="himalayas",
-        source_job_id="12345",
-        source_url="https://himalayas.app/jobs/12345",
-        apply_url="https://himalayas.app/apply/12345",
-        title="Senior Backend Engineer",
-        title_normalized="senior backend engineer",
-        company="Acme Corp",
-        company_normalized="acme corp",
-        employment_type="Full-time",
-        seniority="Senior",
-        regions=["Worldwide"],
-        timezone_restriction=None,
-        pay_min=120000,
-        pay_max=150000,
-        currency="USD",
-        pay_period="year",
-        pay_raw="$120k-$150k/year",
-        posted_at=datetime(2024, 1, 15, 10, 30, 0, tzinfo=UTC),
-        first_seen_at=datetime(2024, 1, 16, 8, 0, 0, tzinfo=UTC),
-        last_seen_at=datetime(2024, 1, 16, 8, 0, 0, tzinfo=UTC),
-        description="We are looking for a senior backend engineer...",
-        tags=["python", "go", "aws"],
-        also_on=[],
-    )
-
-
-@pytest.fixture
-def sample_evaluation() -> JobEvaluation:
-    return JobEvaluation(
-        user_id="test-user",
-        job_id=1,
-        status="eligible_not_sent",
-        fit=75,
-        score=85,
-        score_breakdown={"role_fit": 30, "skills_fit": 35, "completeness": 20},
-        matched_skills=[{"name": "Python", "weight": 10, "factor": 1.0}],
-        exclusion_reason=None,
-        region_source="structured",
-        profile_version=1,
-        evaluated_at=datetime(2024, 1, 16, 9, 0, 0, tzinfo=UTC),
-    )
-
-
-@pytest.fixture
-def sample_sent_record() -> SentRecord:
-    return SentRecord(
-        user_id="test-user",
-        job_id=1,
-        sent_at=datetime(2024, 1, 16, 9, 30, 0, tzinfo=UTC),
-        run_id=1,
-    )
-
-
-@pytest.fixture
-def sample_run() -> RunRecord:
-    return RunRecord(
-        id=None,
-        started_at=datetime(2024, 1, 16, 8, 0, 0, tzinfo=UTC),
-        ended_at=None,
-        outcome="running",
-        source_stats={},
-        funnel={},
-        status_counts={},
-    )
+from tests.integration.storage_contract import (
+    assert_evaluation_round_trip,
+    assert_evaluations_are_separate_per_profile,
+    assert_job_round_trip,
+    assert_same_job_can_be_sent_to_two_profiles,
+    assert_sent_history_round_trip,
+    assert_sent_job_ids_per_profile,
+)
 
 
 def test_migrate_fresh_database(temp_db: str) -> None:
@@ -143,73 +62,19 @@ def test_upgrade_and_downgrade(temp_db: str) -> None:
 
 
 def test_job_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
-    store.upsert_jobs([sample_job])
-    retrieved = store.get_job(sample_job.source, sample_job.source_job_id)
-
-    assert retrieved is not None
-    assert retrieved.source == sample_job.source
-    assert retrieved.source_job_id == sample_job.source_job_id
-    assert retrieved.title == sample_job.title
-    assert retrieved.company == sample_job.company
-    assert retrieved.posted_at == sample_job.posted_at
-    assert retrieved.posted_at.tzinfo is not None
-    assert retrieved.first_seen_at.tzinfo is not None
-    assert retrieved.last_seen_at.tzinfo is not None
-    assert retrieved.tags == sample_job.tags
+    assert_job_round_trip(store, sample_job)
 
 
 def test_evaluation_round_trip(
     store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
 ) -> None:
-    store.upsert_jobs([sample_job])
-    job = store.get_job(sample_job.source, sample_job.source_job_id)
-    assert job is not None
-
-    eval_with_job_id = JobEvaluation(
-        user_id=sample_evaluation.user_id,
-        job_id=job.id,
-        status=sample_evaluation.status,
-        fit=sample_evaluation.fit,
-        score=sample_evaluation.score,
-        score_breakdown=sample_evaluation.score_breakdown,
-        matched_skills=sample_evaluation.matched_skills,
-        exclusion_reason=sample_evaluation.exclusion_reason,
-        region_source=sample_evaluation.region_source,
-        profile_version=sample_evaluation.profile_version,
-        evaluated_at=sample_evaluation.evaluated_at,
-    )
-
-    store.upsert_evaluations([eval_with_job_id])
-    retrieved = store.get_evaluation(eval_with_job_id.user_id, eval_with_job_id.job_id)
-
-    assert retrieved is not None
-    assert retrieved.user_id == eval_with_job_id.user_id
-    assert retrieved.job_id == eval_with_job_id.job_id
-    assert retrieved.status == eval_with_job_id.status
-    assert retrieved.fit == eval_with_job_id.fit
-    assert retrieved.score == eval_with_job_id.score
-    assert retrieved.score_breakdown == eval_with_job_id.score_breakdown
-    assert retrieved.matched_skills == eval_with_job_id.matched_skills
-    assert retrieved.evaluated_at.tzinfo is not None
+    assert_evaluation_round_trip(store, sample_job, sample_evaluation)
 
 
 def test_sent_history_round_trip(
     store: SQLAlchemyStore, sample_job: Job, sample_sent_record: SentRecord
 ) -> None:
-    store.upsert_jobs([sample_job])
-    job = store.get_job(sample_job.source, sample_job.source_job_id)
-    assert job is not None
-
-    sent_with_job_id = SentRecord(
-        user_id=sample_sent_record.user_id,
-        job_id=job.id,
-        sent_at=sample_sent_record.sent_at,
-        run_id=sample_sent_record.run_id,
-    )
-
-    store.add_sent(sent_with_job_id)
-    assert store.has_been_sent(sent_with_job_id.user_id, sent_with_job_id.job_id)
-    assert not store.has_been_sent("other-user", sent_with_job_id.job_id)
+    assert_sent_history_round_trip(store, sample_job, sample_sent_record)
 
 
 def test_run_round_trip(store: SQLAlchemyStore, sample_run: RunRecord) -> None:
@@ -251,7 +116,9 @@ def test_unique_constraint_duplicate_job(
     store.upsert_jobs([sample_job])
 
     jobs = list(
-        store.get_jobs_for_evaluation("test-user", datetime(2024, 1, 1, tzinfo=UTC), 30)
+        store.get_jobs_for_evaluation(
+            "test-user", "backend-lead", datetime(2024, 1, 1, tzinfo=UTC), 30
+        )
     )
     assert len(jobs) == 1
 
@@ -265,6 +132,7 @@ def test_second_user_no_schema_change(
 
     eval_user1 = JobEvaluation(
         user_id="user-1",
+        profile_id="backend-lead",
         job_id=job.id,
         status="eligible_not_sent",
         fit=75,
@@ -278,6 +146,7 @@ def test_second_user_no_schema_change(
     )
     eval_user2 = JobEvaluation(
         user_id="user-2",
+        profile_id="backend-lead",
         job_id=job.id,
         status="sent",
         fit=80,
@@ -292,11 +161,47 @@ def test_second_user_no_schema_change(
 
     store.upsert_evaluations([eval_user1, eval_user2])
 
-    e1 = store.get_evaluation("user-1", job.id)
-    e2 = store.get_evaluation("user-2", job.id)
+    e1 = store.get_evaluation("user-1", "backend-lead", job.id)
+    e2 = store.get_evaluation("user-2", "backend-lead", job.id)
     assert e1 is not None
     assert e2 is not None
     assert e1.user_id == "user-1"
     assert e2.user_id == "user-2"
     assert e1.status == "eligible_not_sent"
     assert e2.status == "sent"
+
+
+def test_same_job_can_be_sent_to_two_profiles(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_same_job_can_be_sent_to_two_profiles(store, sample_job)
+
+
+def test_evaluations_are_separate_per_profile(
+    store: SQLAlchemyStore, sample_job: Job
+) -> None:
+    assert_evaluations_are_separate_per_profile(store, sample_job)
+
+
+def test_sent_job_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_job_ids_per_profile(store, sample_job)
+
+
+def test_migration_creates_profile_keyed_tables(temp_db: str) -> None:
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine, inspect
+
+    os.environ["DATABASE_URL"] = temp_db
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", temp_db)
+    command.upgrade(alembic_cfg, "head")
+
+    engine = create_engine(temp_db)
+    inspector = inspect(engine)
+    for table in ("job_evaluations", "sent_history"):
+        columns = {column["name"] for column in inspector.get_columns(table)}
+        assert "profile_id" in columns
+        pk = inspector.get_pk_constraint(table)
+        assert pk["constrained_columns"] == ["user_id", "profile_id", "job_id"]
+    engine.dispose()

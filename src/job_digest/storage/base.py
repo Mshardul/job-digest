@@ -15,6 +15,7 @@ class JobEvaluation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: str
+    profile_id: str
     job_id: int
     status: Literal["sent", "eligible_not_sent", "excluded", "closed"]
     fit: int
@@ -31,6 +32,7 @@ class SentRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: str
+    profile_id: str
     job_id: int
     sent_at: datetime
     run_id: int
@@ -54,16 +56,20 @@ class Storage(Protocol):
     def get_job(self, source: str, source_job_id: str) -> Job | None: ...
 
     def get_jobs_for_evaluation(
-        self, user_id: str, since: datetime, max_age_days: int
+        self, user_id: str, profile_id: str, since: datetime, max_age_days: int
     ) -> Iterable[Job]: ...
 
     def upsert_evaluations(self, evaluations: Iterable[JobEvaluation]) -> None: ...
 
-    def get_evaluation(self, user_id: str, job_id: int) -> JobEvaluation | None: ...
+    def get_evaluation(
+        self, user_id: str, profile_id: str, job_id: int
+    ) -> JobEvaluation | None: ...
 
     def add_sent(self, record: SentRecord) -> None: ...
 
-    def has_been_sent(self, user_id: str, job_id: int) -> bool: ...
+    def has_been_sent(self, user_id: str, profile_id: str, job_id: int) -> bool: ...
+
+    def sent_job_ids(self, user_id: str, profile_id: str) -> set[int]: ...
 
     def start_run(self) -> RunRecord: ...
 

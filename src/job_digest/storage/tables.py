@@ -65,6 +65,7 @@ class JobEvaluationTable(Base):
     __tablename__ = "job_evaluations"
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     fit: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -87,6 +88,7 @@ class SentHistoryTable(Base):
     __tablename__ = "sent_history"
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     run_id: Mapped[int] = mapped_column(Integer, nullable=False)

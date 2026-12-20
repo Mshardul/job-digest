@@ -33,6 +33,20 @@ jobs:
   checks:
     name: lint, types, and tests
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_USER: jobdigest
+          POSTGRES_PASSWORD: jobdigest
+          POSTGRES_DB: jobdigest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jobdigest -d jobdigest"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,4 +66,6 @@ jobs:
         run: mypy src
 
       - name: Test
+        env:
+          JOB_DIGEST_TEST_POSTGRES_URL: postgresql+psycopg://jobdigest:jobdigest@localhost:5432/jobdigest
         run: pytest

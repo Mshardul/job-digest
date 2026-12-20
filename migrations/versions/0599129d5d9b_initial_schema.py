@@ -25,6 +25,7 @@ def upgrade() -> None:
     op.create_table(
         "job_evaluations",
         sa.Column("user_id", sa.String(length=64), nullable=False),
+        sa.Column("profile_id", sa.String(length=64), nullable=False),
         sa.Column("job_id", sa.Integer(), nullable=False),
         sa.Column("status", sa.String(length=32), nullable=False),
         sa.Column("fit", sa.Integer(), nullable=False),
@@ -35,7 +36,7 @@ def upgrade() -> None:
         sa.Column("region_source", sa.String(length=32), nullable=False),
         sa.Column("profile_version", sa.Integer(), nullable=False),
         sa.Column("evaluated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.PrimaryKeyConstraint("user_id", "job_id"),
+        sa.PrimaryKeyConstraint("user_id", "profile_id", "job_id"),
     )
     op.create_table(
         "jobs",
@@ -90,10 +91,11 @@ def upgrade() -> None:
     op.create_table(
         "sent_history",
         sa.Column("user_id", sa.String(length=64), nullable=False),
+        sa.Column("profile_id", sa.String(length=64), nullable=False),
         sa.Column("job_id", sa.Integer(), nullable=False),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("run_id", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("user_id", "job_id"),
+        sa.PrimaryKeyConstraint("user_id", "profile_id", "job_id"),
     )
     # ### end Alembic commands ###
 
