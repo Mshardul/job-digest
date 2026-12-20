@@ -117,7 +117,16 @@ The queries live in configuration, so adjusting them is a config change, not a c
 - What Himalayas does with a `country` filter for the profile's country, and whether it is worth using.
 - Whether a Himalayas `guid` is unique per job, and which `salaryPeriod` and `employmentType` values the API returns.
 
-A first look at one Himalayas search response (2026-12-20) showed top-level keys `comments`, `updatedAt`, `offset`, `limit` (20), `totalCount`, `jobs`, and job keys including `applicationLink`, `categories`, `companyName`, `currency`, `description`, `employmentType`, `guid`, `locationRestrictions`, `maxSalary`, `minSalary`, `pubDate`, `salaryPeriod`, `seniority`, `timezoneRestrictions` and `title`. `totalCount` was 5000 for a two-word query, which suggests loose matching. AND/OR, `guid` uniqueness and the other items above stay open until the trial in PLAN v0 is finished. The adapter follows what that trial shows, not the documentation.
+Himalayas trial on 2026-12-20, with a 2-second pause between requests:
+
+- Response shape: top-level `comments`, `updatedAt`, `offset`, `limit` (20), `totalCount`, `jobs`. Job keys include `applicationLink`, `categories`, `companyName`, `currency`, `description` (HTML), `employmentType`, `guid`, `locationRestrictions`, `maxSalary`, `minSalary`, `pubDate` (unix seconds), `salaryPeriod`, `seniority` (list), `timezoneRestrictions` (list of ints) and `title`.
+- `guid` is unique per job and is the Himalayas listing URL. `applicationLink` is a different Himalayas URL. The adapter uses `guid` as `source_job_id` and `source_url`.
+- `totalCount` is capped at 5000. `q=backend engineer` and `q=python` both reported 5000. `q=tech lead` reported 644, while `q=tech` reported 2012, so a two-word `q` is closer to AND than OR, but matching is not limited to the title: only 11 of 20 `tech lead` page-1 titles contained both words.
+- `salaryPeriod` values seen: `annual`, `monthly`, `hourly`. `employmentType` values seen: `Full Time`, `Contractor`, `Temporary`, `Part Time`, `Intern`.
+- `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; v0 default queries stay `backend engineer`, `tech lead`, `python` without `country`, because region gates already run locally and a country filter can hide worldwide listings.
+- `page=0` behaves like page 1. Page 251 still returned 20 jobs after `totalCount` 5000. Page 9999 returned an empty `jobs` list. The adapter still stops on an empty page and on `max_pages`.
+
+RemoteOK AND/OR remains open until that source is built.
 
 ### 4.2 Pagination
 
@@ -128,7 +137,7 @@ A first look at one Himalayas search response (2026-12-20) showed top-level keys
 ### 4.3 Etiquette
 
 - A fixed, descriptive User-Agent on every request.
-- A small delay between requests to the same source.
+- A 1–2 second delay between requests to the same source (the client defaults to 2 seconds).
 - Exponential backoff on HTTP 429 and transient 5xx responses.
 - No live API calls in tests; tests use recorded fixtures.
 
@@ -448,7 +457,8 @@ Further read-only commands for querying stored data are added as needed, for exa
 
 | Question | Settled in |
 |---|---|
-| AND/OR semantics of Himalayas and RemoteOK queries; Himalayas `country` filter; Himalayas `guid` uniqueness and salary/employment values | Milestones 2–3 / v0 Himalayas increment |
+| Himalayas AND/OR, `country` filter, `guid` uniqueness and salary/employment values | Settled: 2026-12-20 (SPEC §4.1) |
+| RemoteOK multi-tag AND/OR | Milestone 3 |
 | Production database and its SQLAlchemy driver | Settled: Neon Postgres with `psycopg` (ARCHITECTURE §5) |
 | Several profiles per user, one email per enabled profile | Settled: 2026-12-20 (SPEC §2.5, §9) |
 | Email subject line | Settled: 2026-12-20 (SPEC §9.3) |

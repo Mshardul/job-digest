@@ -1,0 +1,31 @@
+{
+  "comments": "https://himalayas.app/api",
+  "updatedAt": 1797753600,
+  "offset": 20,
+  "limit": 20,
+  "totalCount": 3,
+  "jobs": [
+    {
+      "title": "Tech Lead",
+      "excerpt": "Lead a small team.",
+      "companyName": "Adventure Works",
+      "companySlug": "adventure-works",
+      "companyLogo": "https://example.test/logo-adventure.png",
+      "employmentType": "Full Time",
+      "minSalary": 90000,
+      "maxSalary": 110000,
+      "currency": "EUR",
+      "salaryPeriod": "annual",
+      "seniority": ["Senior"],
+      "locationRestrictions": ["Worldwide"],
+      "timezoneRestrictions": [],
+      "categories": ["Leadership"],
+      "parentCategories": ["Engineering"],
+      "description": "<p>Lead engineers.</p>",
+      "pubDate": 1797700000,
+      "expiryDate": 1800290000,
+      "applicationLink": "https://example.test/apply/adventure-tech-lead",
+      "guid": "https://example.test/jobs/adventure-tech-lead"
+    }
+  ]
+}
