@@ -1,0 +1,27 @@
+"""Schema migration management for Job Digest."""
+
+from __future__ import annotations
+
+import os
+
+from alembic import command
+from alembic.config import Config
+
+from job_digest.storage.connection import create_engine_with_retry
+
+
+def ensure_schema(database_url: str | None = None) -> None:
+    if database_url is None:
+        database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL not set")
+
+    engine = create_engine_with_retry(database_url)
+    try:
+        alembic_cfg = Config("alembic.ini")
+        alembic_cfg.set_main_option("sqlalchemy.url", database_url)
+        command.upgrade(alembic_cfg, "head")
+    except Exception as e:
+        raise RuntimeError(f"Schema migration failed: {e}") from e
+    finally:
+        engine.dispose()

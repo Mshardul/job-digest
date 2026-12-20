@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
 
-from job_digest.config.profile import validate_profile
+from job_digest.config.profile import Profile, load_profile, validate_profile
+from job_digest.redaction import setup_logging
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,6 +21,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser("validate-profile", help="Check the profile for errors")
     return parser
+
+
+def _load_profile_for_logging() -> Profile | None:
+    try:
+        return load_profile()
+    except Exception:
+        return None
 
 
 def _cmd_validate_profile() -> int:
@@ -34,8 +43,13 @@ def _cmd_validate_profile() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    profile = _load_profile_for_logging()
+    setup_logging(profile)
+
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "validate-profile":
         return _cmd_validate_profile()
+    logger = logging.getLogger(__name__)
+    logger.info("Command %s not yet implemented", args.command)
     return 0
