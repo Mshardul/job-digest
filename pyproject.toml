@@ -33,6 +33,11 @@ dev = [
   "pyyaml>=6",
   "types-PyYAML>=6",
 ]
+# Only for the apply helper's question collector (SPEC §14.4). Install with
+# `uv sync --group collect`; CI and the daily digest do not need it.
+collect = [
+  "playwright>=1.45",
+]
 
 [project.scripts]
 job-digest = "job_digest.cli:main"

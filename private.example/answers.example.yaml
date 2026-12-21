@@ -1,0 +1,59 @@
+# Example answers bank with neutral sample values.
+# Copy to private/answers.yaml (git-ignored) and replace every answer with your own.
+# The apply-helper skill reads private/answers.yaml; see docs/SPEC.md §14.
+
+entries:
+  - id: notice-period
+    question: What is your notice period?
+    variants:
+      - When can you start?
+      - How soon can you join?
+    kind: fact
+    answer: 30 days.
+    seen_on: [example-source]
+
+  - id: work-authorization
+    question: Are you legally authorized to work in the country of this role?
+    kind: choice
+    answer: "Yes"
+    seen_on: [example-source]
+
+  # Keep opposite questions in separate entries: "authorized to work" and
+  # "require sponsorship" look alike but need different answers.
+  - id: visa-sponsorship
+    question: Do you require visa sponsorship?
+    kind: choice
+    answer: "No"
+    profiles:
+      platform: "Yes, a work permit sponsored by the employer."
+    seen_on: [example-source]
+
+  - id: portfolio-link
+    question: Link to your portfolio or GitHub profile
+    variants:
+      - Website
+      - GitHub URL
+    kind: fact
+    answer: https://example.com/sample-user
+    seen_on: [example-source]
+
+  - id: expected-salary
+    question: What are your salary expectations?
+    variants:
+      - Desired compensation
+    kind: fact
+    answer: Open to discussion once the role scope is clear.
+
+  - id: remote-experience
+    question: Do you have experience working remotely?
+    kind: choice
+    answer: "Yes, several years across distributed teams."
+
+  - id: why-this-company
+    question: Why do you want to work here?
+    variants:
+      - What interests you about this role?
+    kind: narrative
+    answer: >-
+      Sample base answer. Replace with two or three sentences about what you
+      look for in a team, then adapt it per job.

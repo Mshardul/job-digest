@@ -1,8 +1,177 @@
 # Job Digest — How-to Guide
 
-Practical, task-oriented steps for running and maintaining a Job Digest repository. This guide grows as features land; for what the app does see [SPEC.md](SPEC.md), for how it is built see [ARCHITECTURE.md](ARCHITECTURE.md), and for the privacy guards see [SECURITY.md](SECURITY.md).
+Practical, task-oriented steps for running and maintaining your own Job Digest. For what the app does see [SPEC.md](SPEC.md), for how it fits together see [HLD.md](HLD.md) and [ARCHITECTURE.md](ARCHITECTURE.md), and for the privacy guards see [SECURITY.md](SECURITY.md).
 
-> **Status:** stub. Only the repository security setup is written so far. Planned sections are listed at the end.
+**Contents**
+1. [Set up your own copy from scratch](#1-set-up-your-own-copy-from-scratch)
+2. [Repository security setup (GitHub settings)](#repository-security-setup-github-settings)
+3. [Daily digest workflow](#daily-digest-workflow)
+4. [Tune a profile](#4-tune-a-profile)
+5. [Use the apply helper](#5-use-the-apply-helper)
+6. [Stay up to date](#6-stay-up-to-date)
+7. [Troubleshooting](#7-troubleshooting)
+8. [Planned sections](#planned-sections)
+
+---
+
+## 1. Set up your own copy from scratch
+
+Everything here is free. Plan on about an hour, most of it waiting on accounts. At the end you will have a daily email with the best new remote jobs for each search you set up.
+
+Job Digest is meant to be forked: your fork has your own schedule, database, mail account and profile. Nothing is shared with anyone else.
+
+### What you need
+
+| You need | Why | Free |
+|---|---|---|
+| A GitHub account | Your fork and the daily scheduled run | Yes |
+| `git` | Clone your fork | Yes |
+| [`uv`](https://docs.astral.sh/uv/) | Installs Python 3.12 and the dependencies | Yes |
+| [GitHub CLI `gh`](https://cli.github.com) | Optional. Sets secrets and settings from the terminal | Yes |
+| A [Neon](https://neon.com) account | The production Postgres database. Skip it for local-only trials | Yes |
+| A Gmail account with 2-Step Verification | Sends the email. Any SMTP account works | Yes |
+| A code editor | To edit your profile | Yes |
+
+### Step 1: Install the tools
+
+```bash
+git --version          # any recent git
+curl -LsSf https://astral.sh/uv/install.sh | sh     # installs uv
+uv --version
+brew install gh        # or see https://cli.github.com for other systems
+gh auth login          # choose GitHub.com, HTTPS, and log in through the browser
+```
+
+You do not install Python yourself: `uv sync` in step 3 fetches Python 3.12 if it is missing.
+
+### Step 2: Fork and clone
+
+On GitHub, open the repository and press **Fork**. Then, replacing `<you>` with your GitHub name:
+
+```bash
+git clone https://github.com/<you>/job-digest.git
+cd job-digest
+```
+
+Or in one go with the CLI: `gh repo fork Mshardul/job-digest --clone`, then `cd job-digest`.
+
+### Step 3: Install and check
+
+```bash
+uv sync
+uv run pre-commit install
+uv run pytest -q
+```
+
+Expected: `uv sync` ends without errors; `pre-commit install` prints `pre-commit installed at .git/hooks/pre-commit`; the tests report no failures. A number of tests are skipped because they need a Postgres database; that is normal.
+
+The pre-commit hook scans every commit for secrets and refuses private files such as `.env` and `profile.yaml`. Keep it installed.
+
+### Step 4: Create the database
+
+- **Local trials only:** skip this. The default `DATABASE_URL=sqlite:///job_digest.db` creates a file in the repository folder, which git ignores.
+- **For the daily run:** create a free Neon project, open **Connection Details**, and copy the connection string. It starts with `postgresql://`. Change that start to `postgresql+psycopg://` and keep the rest, including `?sslmode=require`. Store it for step 5 and, later, as the `DATABASE_URL` secret.
+
+Neon pauses an idle database after about five minutes and wakes it on the next connection. The first connection retries a few times, which covers that.
+
+### Step 5: Set up email
+
+With Gmail:
+
+1. Turn on 2-Step Verification for your Google account.
+2. Open <https://myaccount.google.com/apppasswords> and create an app password. Paste it without spaces.
+3. Use host `smtp.gmail.com` and port `587`.
+
+Sending from your own address to your own address is the simplest setup.
+
+### Step 6: Create your local files
+
+```bash
+cp .env.example .env
+cp profile.example.yaml profile.yaml
+```
+
+Both files are private and git ignores them. Do not paste either into a chat, an issue or an AI tool.
+
+**`.env`** holds credentials: `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `NOTIFY_TO` (who gets the digests) and optionally `ALERT_TO`. Put quotes around any value containing `&`.
+
+**`profile.yaml`** holds your searches. The top part is shared by all searches:
+
+| Key | Meaning |
+|---|---|
+| `user_id` | Any short name for you |
+| `timezone` | For example `Europe/Berlin`; times in emails use it |
+| `eligible_regions` | Countries and regions you can work from, plus `Worldwide` if you accept jobs open to anyone |
+| `primary_languages` | Programming languages you work in |
+| `exclude` | Role types, levels and title languages you never want |
+| `min_fit` | Lowest role-plus-skills fit a job needs (0 to 80) |
+
+Under `profiles:` each search has an `id`, a `name` (it tags the email subject), a `profile_version`, `role_tiers` (titles with points) and `skills` (with weights). A single search is a list of one. Set `enabled: false` on any search you are not ready to send. The comments in `profile.example.yaml` explain every field, and SPEC §2.5 holds the exact rules.
+
+Keep a copy of `profile.yaml` somewhere safe. A GitHub secret cannot be read back once saved.
+
+### Step 7: Check the profile
+
+```bash
+make validate
+```
+
+Expected: it ends by saying the profile is valid. Errors name the profile and the field to fix. A warning that `min_fit` is low means skills alone could qualify a job; raise `min_fit` or accept it.
+
+### Step 8: Try it locally, nothing is sent
+
+```bash
+make dry-run
+```
+
+This fetches listings, scores them for every profile and prints the email that would be sent for each, with scores. It takes a few minutes because requests are spaced out. It never sends mail and refuses to run in GitHub Actions, because the output contains job content. After one fetch, `make preview` re-scores stored jobs without fetching, and `make preview PROFILE=<id>` shows one profile.
+
+If the output looks wrong, go to [Tune a profile](#4-tune-a-profile) before continuing.
+
+### Step 9: Add GitHub secrets
+
+In your fork: **Settings → Secrets and variables → Actions → New repository secret**, or from the terminal with `gh`. Replace `<you>/job-digest` with your fork.
+
+| ☐ | Secret | Required | Value |
+|---|---|---|---|
+| ☐ | `DATABASE_URL` | Yes | The Neon string from step 4 (`postgresql+psycopg://...`) |
+| ☐ | `SMTP_HOST` | Yes | `smtp.gmail.com` |
+| ☐ | `SMTP_PORT` | Yes | `587` |
+| ☐ | `SMTP_USERNAME` | Yes | Your email address |
+| ☐ | `SMTP_PASSWORD` | Yes | The app password from step 5 |
+| ☐ | `NOTIFY_TO` | Yes | Where every profile's digest goes |
+| ☐ | `ALERT_TO` | No | Where operator alerts go (defaults to `NOTIFY_TO`) |
+| ☐ | `JOB_DIGEST_PROFILE` | Yes | The full contents of `profile.yaml` |
+
+```bash
+gh secret set SMTP_HOST --repo <you>/job-digest                     # prompts for the value
+gh secret set JOB_DIGEST_PROFILE --repo <you>/job-digest < profile.yaml
+```
+
+A missing required secret stops the run with a message that names it. When you change a profile, update `JOB_DIGEST_PROFILE` and bump that profile's `profile_version`.
+
+### Step 10: Turn on the security settings
+
+Follow [Repository security setup](#repository-security-setup-github-settings) below. It is a few commands, and it matters because your fork is public and its workflow logs are public.
+
+### Step 11: Enable the workflows and run once
+
+GitHub disables scheduled workflows on new forks. Open the **Actions** tab, press **I understand my workflows, go ahead and enable them**, then run the digest by hand:
+
+```bash
+gh workflow run digest.yml --repo <you>/job-digest
+gh run watch --repo <you>/job-digest
+```
+
+Expected: the run finishes green, and the log shows counts only, never job titles, companies or addresses. One email per enabled profile arrives at `NOTIFY_TO`. The first one may land in spam; mark it **Not spam** once.
+
+### Step 12: Go live
+
+- Enable profiles one at a time (`enabled: true`), updating the secret each time, so a noisy search does not flood the inbox.
+- The schedule is `15 2 * * *` (02:15 UTC) in `.github/workflows/digest.yml`. Edit that one line to change the time. GitHub may start a scheduled run a little late.
+- GitHub disables schedules on public repositories after 60 days without repository activity. A keepalive workflow is planned but not built yet. Until it exists, re-enable the schedule in the **Actions** tab if emails stop, or push any small change.
+
+You are done. The next sections cover tuning and upkeep.
 
 ---
 
@@ -60,12 +229,79 @@ Expect `true`, every status `enabled`, and `"default_workflow_permissions":"read
 
 ## Daily digest workflow
 
-After secrets are set, open **Actions → digest → Run workflow**. The scheduled run is `15 2 * * *` (02:15 UTC). Logs must show counts only.
+After secrets are set, open **Actions → digest → Run workflow**. The scheduled run is `15 2 * * *` (02:15 UTC). Logs must show counts only. Each run validates the profile, applies database migrations, fetches, evaluates every enabled profile and sends one email each (SPEC §3). A source or profile that fails does not stop the others, but the run then ends red so GitHub flags it.
+
+---
+
+## 4. Tune a profile
+
+Do this locally, never in Actions: the commands print job content, so they refuse to run there.
+
+1. `make dry-run`, then read each profile's would-be email. Note jobs you would not apply to and good jobs that are missing.
+2. `make review` writes `review/<profile>.csv`: the jobs sent, the best ones not sent, and a sample of rejected ones with the reason. Type your opinion in the `verdict` column. These files are private and git ignores them.
+3. Change the profile: role tiers and points, skill weights and aliases, `skills_saturation`, `min_fit`, exclusions. A skill that matches the wrong thing gets `case_sensitive`, `require_near` or `scope: title_tags` (SPEC §7.3).
+4. Bump that profile's `profile_version`, then `make preview PROFILE=<id>` to re-score stored jobs without fetching.
+5. Repeat until the list looks right. Then update the `JOB_DIGEST_PROFILE` secret with the new file.
+
+Signs to look for: many jobs excluded as `role` means your tiers are too narrow; an empty email with plenty of fetched jobs usually means `min_fit` is too high.
+
+---
+
+## 5. Use the apply helper
+
+The apply helper answers application-form questions from your own handbook of prepared answers (SPEC §14). It runs on your machine, never in Actions, and the main command uses no AI and no network.
+
+1. `mkdir -p private && cp private.example/answers.example.yaml private/answers.yaml`.
+2. Replace every sample answer with your own. The folder `private/` is git ignored and blocked by the pre-commit hook. In the YAML, put quotes around any wording that contains a `?` inside `[...]`, for example `variants: ["When can you start?"]`.
+3. On an application form, copy its questions into a text file, one per line, then run:
+
+   ```bash
+   uv run job-digest answer questions.txt          # or: uv run job-digest answer  (then paste, Ctrl-D)
+   uv run job-digest answer questions.txt --profile <id>   # use that profile's overrides
+   ```
+
+   Each question prints as one of three outcomes:
+
+   | Outcome | Meaning |
+   |---|---|
+   | `MATCH` | Close enough to a stored wording. It shows the answer and the wording it matched, so check them at a glance |
+   | `UNSURE` | Similar to something stored, but not enough, or a yes/no question that differs by a word like *not* or *require*. No answer is printed; the closest wording is shown |
+   | `NO MATCH` | Nothing close |
+
+4. Answer the `UNSURE` and `NO MATCH` questions by hand. Each one is also saved, wording only, in `private/unmatched.yaml`. When you have time, add them (and their answers) to `private/answers.yaml`, and the same questions will match next time. Delete `unmatched.yaml` entries as you go.
+5. You fill the form and submit it yourself. The helper never does.
+
+Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds and the list of yes/no-flipping words are constants in `src/job_digest/apply_helper/matcher.py`; tune them once you have seen real forms.
+
+**Optional: the Claude skill.** `apply-helper` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/apply_helper/` has no source adapter yet, so it refuses every site.
+
+---
+
+## 6. Stay up to date
+
+Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically at the start of every run. If a release changes the profile format, update your local `profile.yaml`, run `make validate`, then update the `JOB_DIGEST_PROFILE` secret.
+
+---
+
+## 7. Troubleshooting
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| The run stops with a message naming a variable | A required secret or `.env` value is missing | Set it (step 9) and run again |
+| `make validate` reports an error | A profile field is wrong | The message names the profile and field; fix it in `profile.yaml` |
+| No scheduled run happened | Workflows are disabled on a new fork, or 60 days passed without activity | Open the **Actions** tab and enable them; run once by hand |
+| SMTP authentication fails | Normal password used, or 2-Step Verification is off | Create an app password (step 5) and update `SMTP_PASSWORD` |
+| No email arrived | Spam folder, or every profile is `enabled: false`, or nothing qualified | Check spam and mark **Not spam**; check `enabled`; an empty day still sends a short "no matches" email |
+| Database connection fails on the first try | Neon is waking up | It retries by itself; if it keeps failing set `JOB_DIGEST_DB_WARMUP_ON_START=true` |
+| Fetch fails with HTTP 429 | A source is rate limiting | The client backs off and retries; run again later. The run ends red if a query still failed |
+| `preview` or `dry-run` refuses to run | You ran it in GitHub Actions, where logs are public | Run it on your machine |
+| Pre-commit blocks a commit with "Blocked private file" | A private file such as `.env`, `profile.yaml` or something in `private/` was staged | Unstage it with `git restore --staged <file>` |
+| Emails are noisy or empty | `min_fit` or the role tiers need tuning | See [Tune a profile](#4-tune-a-profile) |
+| Your profile change has no effect in the daily run | The secret still holds the old file | Update `JOB_DIGEST_PROFILE` |
+
+---
 
 ## Planned sections
 
-- Fork, configure and run your own copy (today: README, "Run your own copy").
-- Write and tune profiles: shared settings, the `profiles:` list, `enabled`, weights, role tiers, skill-matching options, `min_fit`.
-- Read a dry run and calibrate each profile with `explain` and `funnel`. Enable profiles one at a time.
-- Add a source, notifier or renderer.
-- Troubleshoot a failed or silent run.
+- Add a source, notifier or renderer (today: ARCHITECTURE §3.2 and §3.3).
+- Read a stored score breakdown with `explain` and `funnel` once those commands exist.

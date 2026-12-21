@@ -8,6 +8,7 @@ Job Digest lives in a public repository, and workflow logs on a public repositor
 - Email addresses: recipients and alert addresses.
 - The personal profile: profile ids and names, skills, weights, roles, regions, score threshold.
 - Job listings and digests: what was fetched, scored, excluded or sent.
+- The apply helper's private folder (`private/`): prepared answers, collected form questions, the CV and any tracking file.
 
 None of these are ever committed, and none are ever written to workflow logs.
 
@@ -15,7 +16,7 @@ None of these are ever committed, and none are ever written to workflow logs.
 
 Agents working in this repository must not read private files.
 
-- Never open, print, search, summarize, or quote `.env`, `profile.yaml`, `*.db`, `*.sqlite`, or any GitHub secret value.
+- Never open, print, search, summarize, or quote `.env`, `profile.yaml`, `*.db`, `*.sqlite`, anything under `private/`, or any GitHub secret value. The one exception: the `apply-helper` skill reads `private/answers.yaml` when the owner invokes it.
 - Never ask the user to paste a connection string, password, app password, or profile into chat.
 - `.env.example` and `profile.example.yaml` may be read. They contain placeholders only.
 - If a command needs a credential, name the environment variable and stop. The user sets it locally or in GitHub Secrets.
@@ -27,7 +28,7 @@ Agents working in this repository must not read private files.
 
 - **gitleaks** scans staged changes for secrets.
 - **Private-key detector** (`detect-private-key`).
-- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml` and any `*.db` / `*.sqlite` / `*.sqlite3` file, and any `review/*.csv` export, even if `.gitignore` is bypassed with `git add -f`.
+- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml`, any `*.db` / `*.sqlite` / `*.sqlite3` file, any `review/*.csv` export, and anything under `private/`, even if `.gitignore` is bypassed with `git add -f`.
 
 ### 2.2 CI (every push and pull request)
 

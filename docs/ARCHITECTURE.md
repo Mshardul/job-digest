@@ -20,12 +20,12 @@ Public repo (code only)
 Your fork ──► GitHub Actions (daily cron) ──► job boards (public APIs/RSS)
                     │                    ├──► your database (Neon Postgres by default)
                     │                    └──► your SMTP account ──► your inbox
-                    └── secrets: the checklist in the README (step 6), mirrored by §4 below
+                    └── secrets: the checklist in HOWTO.md (step 9), mirrored by §4 below
 ```
 
 - Each fork runs fully separately: its own schedule, database, mail account and profile file. No data is shared between forks. One fork may keep several profiles; each enabled profile gets its own email to `NOTIFY_TO`.
 - Workflow logs on a public repository are public, so the code never prints profile values, job lists or email addresses (see SECURITY.md).
-- GitHub disables scheduled workflows on new forks, and on public repositories after 60 days without activity. The README covers enabling the workflow after forking, and a keepalive workflow keeps the schedule active without committing data. The exact keepalive mechanism is verified in milestone 8.
+- GitHub disables scheduled workflows on new forks, and on public repositories after 60 days without activity. The HOWTO covers enabling the workflow after forking. A keepalive workflow that keeps the schedule active without committing data is planned for milestone 8, and its mechanism is verified then; until it exists, a fork re-enables the schedule by hand.
 - The schedule is a cron line in `.github/workflows/digest.yml` (`15 2 * * *`, i.e. 02:15 UTC). A fork changes the time by editing that one line.
 
 ## 3. Ports and adapters
@@ -76,7 +76,7 @@ Configuration is split three ways by sensitivity.
 
 Notes:
 
-- The README's secrets checklist is the list of every secret a fork must set. When a credential is added here, it is added there, to `.env.example` and to the `env` block of `digest.yml` in the same pull request; a test checks the last two against each other (PLAN, milestone 8).
+- The secrets checklist in HOWTO.md (step 9) is the list of every secret a fork must set. When a credential is added here, it is added there, to `.env.example` and to the `env` block of `digest.yml` in the same pull request; a test checks the last two against each other (PLAN, milestone 8).
 - A real profile never appears in the repository, not even as the example. Docs and the spec describe how the profile works and use neutral sample values; anything private lives in the profile secret.
 - A GitHub secret cannot be read back once saved, so keep a local copy of `profile.yaml`.
 - One secret holds every profile. `job-digest validate-profile` checks every profile locally, and runs as the first step of every workflow. `run` sends only profiles with `enabled: true`; `dry-run` evaluates every profile unless `--profile <id>` is given.
@@ -155,6 +155,7 @@ job-digest/
 │   ├── ARCHITECTURE.md             # structure, configuration, deployment
 │   ├── SECURITY.md                 # privacy and security guards
 │   ├── PLAN.md                     # build milestones and post-v1 backlog
+│   ├── HLD.md                      # Mermaid diagrams of the whole flow (SPEC wins)
 │   ├── HOWTO.md                    # task-oriented guide: setup, tuning, troubleshooting
 │   └── superpowers/                # task-level plans and designs; SPEC still wins
 ├── migrations/                     # Alembic database migrations

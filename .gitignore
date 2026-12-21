@@ -14,6 +14,8 @@ profile.*.yaml
 .turso/
 # Review exports reveal the profile's preferences.
 /review/
+# Apply helper: prepared answers, collected form questions, CV.
+/private/
 
 # --- Logs and local output ---
 *.log

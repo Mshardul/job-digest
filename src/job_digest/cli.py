@@ -16,6 +16,8 @@ import job_digest.notifiers as notifiers
 import job_digest.renderers as renderers
 import job_digest.sources as sources
 import job_digest.storage as storage_pkg
+from job_digest.apply_helper.answers import AnswersError, load_answers
+from job_digest.apply_helper.matcher import match_question, record_unmatched
 from job_digest.config.env import (
     MissingRequiredEnvVarsError,
     collect_required_env,
@@ -29,6 +31,9 @@ from job_digest.redaction import setup_logging
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
+
+DEFAULT_ANSWERS_PATH = Path("private") / "answers.yaml"
+OUTCOMES = ("match", "unsure", "no_match")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -54,7 +59,63 @@ def build_parser() -> argparse.ArgumentParser:
         "export-review",
         help="Write picked and rejected jobs to review/<profile>.csv",
     )
+    answer = subparsers.add_parser(
+        "answer",
+        help="Match form questions to your answers file (local only)",
+    )
+    answer.add_argument(
+        "file", nargs="?", help="questions, one per line (default: standard input)"
+    )
+    answer.add_argument("--profile", help="use this profile's answer overrides")
+    answer.add_argument(
+        "--answers",
+        default=str(DEFAULT_ANSWERS_PATH),
+        help="answers file (default: private/answers.yaml)",
+    )
     return parser
+
+
+def _cmd_answer(args: argparse.Namespace) -> int:
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        print("answer refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    answers_path = Path(args.answers)
+    try:
+        answers = load_answers(answers_path)
+        text = (
+            Path(args.file).read_text(encoding="utf-8")
+            if args.file
+            else sys.stdin.read()
+        )
+    except (AnswersError, OSError) as exc:
+        print(f"answer: {exc}", file=sys.stderr)
+        return 1
+    questions = [line.strip() for line in text.splitlines() if line.strip()]
+    results = [match_question(q, answers, args.profile) for q in questions]
+    for result in results:
+        label = {"match": "MATCH", "unsure": "UNSURE", "no_match": "NO MATCH"}[
+            result.outcome
+        ]
+        print(f"{label:<9} {result.score:.2f}  {result.question}")
+        if result.outcome == "match":
+            print(f'          matched: "{result.matched_wording}" [{result.entry_id}]')
+            lines = (result.answer or "").splitlines() or [""]
+            print(f"          answer:  {lines[0]}")
+            for line in lines[1:]:
+                print(f"                   {line}")
+        elif result.outcome == "unsure":
+            print(
+                f'          closest: "{result.matched_wording}" [{result.entry_id}]'
+                " (answer it by hand)"
+            )
+    counts = {key: sum(r.outcome == key for r in results) for key in OUTCOMES}
+    added = record_unmatched(answers_path.parent / "unmatched.yaml", results)
+    print(
+        f"{counts['match']} match, {counts['unsure']} unsure, "
+        f"{counts['no_match']} no match. {added} new in unmatched.yaml"
+    )
+    logging.getLogger(__name__).info("answer: %s questions", len(results))
+    return 0
 
 
 def _load_profiles_for_logging() -> list[Profile] | None:
@@ -309,6 +370,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "export-review":
         return _cmd_export_review()
+    if args.command == "answer":
+        return _cmd_answer(args)
     if args.command == "dry-run":
         return _run_command(
             fetch=True,

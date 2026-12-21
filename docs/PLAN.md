@@ -19,7 +19,7 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 | Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness and the language penalty deferred (`score` equals `fit`) |
 | Selection | top 10 by score, newest first on ties, recent bucket first, independently per profile |
 | Email | one compact list per enabled profile over Gmail SMTP, subject tagged with the profile name; thin-day and empty-day notes; all to `NOTIFY_TO` |
-| Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the README checklist; CI and the digest install from `uv.lock` |
+| Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the HOWTO checklist; CI and the digest install from `uv.lock` |
 
 **Deferred** (stays in scope for v1): the other three sources, cross-source dedupe, closed-job detection, the remote gate (needed once non-Himalayas sources land), the completeness component and the other-language penalty, score-breakdown commands (`explain`, `funnel`), operator alerts, retention, keepalive, remaining email template polish, flagging jobs that appear under several profiles.
 
@@ -139,11 +139,11 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 ## Milestone 8 — Automation
 
 **Build**
-- `digest.yml`: daily cron (default 02:15 UTC), `validate-profile` first, every secret from the README checklist wired in, minimal permissions. A test fails if a variable in `.env.example` is missing from the workflow's `env` block.
+- `digest.yml`: daily cron (default 02:15 UTC), `validate-profile` first, every secret from the HOWTO checklist wired in, minimal permissions. A test fails if a variable in `.env.example` is missing from the workflow's `env` block.
 - Retention: strip descriptions after ~90 days.
 - `keepalive.yml`, after verifying the current keepalive mechanism.
 - Silent-source detection (zero jobs for 2–3 runs) feeding alerts.
-- README setup steps checked end to end on a fresh fork.
+- HOWTO setup steps checked end to end on a fresh fork.
 
 **Verify:** GitHub's failed-workflow notifications reach you.
 
@@ -159,7 +159,7 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 - **Filtering:** timezone-overlap filtering using the stored `timezone_restriction`.
 - **Pay:** pay-based scoring, with currency conversion.
 - **Eligibility:** an LLM check for jobs whose regions are unknown.
-- **Apply helper:** a Claude skill (or similar) that works from the digest lists. First version: a list of the questions application forms most often ask (gathered from dry runs) with prepared answers; features are added from there, and whether it also evaluates jobs or fills forms is still open. The answers and any CV are personal data: they stay in a gitignored local file, never in this repository.
+- **Apply helper:** specified in SPEC §14; v1 is in progress (plan: `docs/superpowers/plans/2026-12-22-apply-helper.md`). v1 is a bank of common form questions with prepared answers in a gitignored `private/` folder, a Claude skill over it, and a guarded collector for the first question set. After v1, one step at a time: tailored text, application tracking, job choice. Whether it fills forms in a browser is still open.
 - **Outreach:** a separate project (browser extension) that drafts cold emails for the job page being viewed. Not part of this repository.
 - **Calibration:** a `label <job> good|bad` command to build a labelled set for tuning weights.
 - **Liveness:** a pre-send check that the apply link still works, for the selected jobs only.

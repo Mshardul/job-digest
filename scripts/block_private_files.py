@@ -30,6 +30,8 @@ def is_blocked(path: str) -> bool:
     name = parts.name
     if parts.parts[:1] == ("review",) and name.endswith(".csv"):
         return True
+    if parts.parts[:1] == ("private",):
+        return True
     if name in ALLOWED:
         return False
     return any(fnmatch(name, pattern) for pattern in BLOCKED)

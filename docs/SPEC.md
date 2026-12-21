@@ -37,6 +37,8 @@ The goal is a list short enough to read over coffee: at most ten jobs per profil
 - Flagging a job that appears under several of a user's profiles, or showing which profiles overlap most.
 - Outreach help (finding contacts, drafting cold emails). Planned as a separate project; see PLAN.md.
 
+The apply helper (§14) is separate from the daily pipeline and is not part of the digest.
+
 These are tracked in the backlog in [PLAN.md](PLAN.md).
 
 ### 2.3 Audience over time
@@ -45,7 +47,7 @@ These are tracked in the backlog in [PLAN.md](PLAN.md).
 2. **Next:** a few friends, each receiving their own separate email.
 3. **Long term:** a configurable newsletter where each person sets their own domain, skills, roles and weights.
 
-Until the newsletter exists, anyone else can run Job Digest by forking the repository and supplying their own credentials and profile (see the README).
+Until the newsletter exists, anyone else can run Job Digest by forking the repository and supplying their own credentials and profile (see the README and HOWTO.md).
 
 ### 2.4 First deployment (v0)
 
@@ -492,6 +494,7 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest run` | The full daily pipeline (§3) for every enabled profile: fetch, then send |
 | `job-digest dry-run [--profile ID ...]` | Fetch, then preview. Local only — refuses to run inside GitHub Actions |
 | `job-digest export-review` | Writes `review/<profile>.csv` from stored evaluations: every job sent, the 30 best unsent and the 15 newest rejections per reason, with an empty `verdict` column. Verdicts already typed are kept on rewrite. Local only — refuses to run inside GitHub Actions. The files are private and gitignored |
+| `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (§14.5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
 | `make fetch` | Fetch Himalayas and store the pages |
@@ -521,3 +524,75 @@ Further read-only commands for querying stored data are added as needed, for exa
 | Which sources return a complete feed (`complete_feed`) | Milestones 2–3 |
 | Remaining email template polish | Milestone 7 |
 | Schedule keepalive mechanism | Milestone 8 |
+
+## 14. Apply helper
+
+A personal helper for the owner's applications. It is separate from the daily pipeline: it never runs in GitHub Actions, never touches the database, and nothing in §3 depends on it. Design: `docs/superpowers/specs/2026-12-22-apply-helper-design.md`.
+
+### 14.1 Scope (v1)
+
+- A bank of the questions application forms most often ask, each with a prepared answer, in the private folder (§14.2).
+- A Claude skill, `apply-helper`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
+- A small collector script that gathers the first set of questions from application forms, once per source (§14.4). It has no source adapter yet.
+- A command, `job-digest answer`, that matches pasted questions to the answers file with plain text matching and no model (§14.5). The skill is an optional extra; the command does not need it.
+
+Not in v1: filling forms, logging in, submitting, fetching a page during an application, tailored text per job, tracking applications, and choosing which jobs to apply to. These come later, one at a time, each added here first:
+
+| Step | What | Needs |
+|---|---|---|
+| 2 | Tailored cover notes and "why us" answers per job | Job text from the digest or review export; `narrative` answers as a base |
+| 3 | Tracking applications | A command and a table keyed by `(user_id, profile_id, job_id)`, with a migration |
+| 4 | Choosing which jobs to apply to | The existing score and the `verdict` column of `export-review` |
+
+Nothing is ever submitted without the owner's review.
+
+### 14.2 Private folder
+
+`private/` holds the answers file, the collected questions (`private/questions/<source>.yaml`), the CV and later the tracking file. It is gitignored and blocked by the pre-commit hook (SECURITY.md §2.1). `private.example/` holds a neutral example. When the owner runs the skill, the answers enter the Claude session; the repository, logs and CI never see them.
+
+### 14.3 Answers file
+
+`private/answers.yaml` is plain YAML with a list of entries:
+
+| Field | Meaning |
+|---|---|
+| `id` | Stable key, pattern `^[a-z][a-z0-9-]*$`, unique |
+| `question` | Canonical wording |
+| `variants` | Other wordings seen on real forms |
+| `kind` | `fact`, `choice` or `narrative` (one base answer in v1) |
+| `answer` | The prepared answer; not blank |
+| `profiles` | Optional answers per profile id that replace `answer` for that profile |
+| `seen_on` | Sources where the question appeared |
+
+A load error names the entry id and never echoes an answer.
+
+### 14.4 Collector
+
+- Run locally by the owner, headed, for one form URL at a time. It refuses to run when `GITHUB_ACTIONS=true`.
+- One adapter per source reads only question labels, field types and whether a field is required. It never fills a field, logs in or clicks submit, and the model has no field for a value.
+- Guards, in order: the host is on the allowlist (a host joins it only after the ARCHITECTURE §3.3 terms check, recorded below); the site's robots.txt allows the path, and an unreachable or unparsable robots.txt means refuse; the final URL after navigation is still on the allowlist; 2 to 5 seconds of random jitter before the request. Jitter is etiquette, not permission.
+- Himalayas is always denied, even if listed: its terms forbid automated tools and its robots.txt disallows `/apply`. For a Himalayas job the owner opens the link and uses the employer's page.
+- Logs carry counts only. Tests use sanitized fixture HTML and make no live requests.
+
+### 14.5 Answer command
+
+`job-digest answer [FILE] [--profile ID] [--answers PATH]` reads questions, one per line, from `FILE` or standard input; blank lines are ignored. It answers from the answers file (default `private/answers.yaml`) and never calls a model or any network service. It prints the owner's answers, so it refuses to run when `GITHUB_ACTIONS=true`, like the other commands that print content.
+
+**Matching.** A question and every stored `question` and `variants` wording are normalized: lowercased, punctuation removed, a short list of filler words dropped (such as "do", "you", "your", "the", "please"). The score is the share of words the two have in common (intersection over union), from 0 to 1, taken against the closest wording. `--profile` picks that profile's override from `profiles`, otherwise `answer` is used.
+
+| Outcome | When | Printed |
+|---|---|---|
+| `MATCH` | Score at least 0.8, the closest entry is not tied with another entry that has a different answer, and the guard below does not apply | The answer, and the stored wording it matched |
+| `UNSURE` | Score from 0.5 up to the match line, or a match that the guard or a tie downgraded | The closest wording and its score; no answer |
+| `NO MATCH` | Score under 0.5 | Nothing but the question |
+
+**Guard for `choice` entries.** A yes/no question can flip meaning with one word. For a `choice` entry, if the two wordings differ by a negation or requirement word (for example `not`, `no`, `without`, `require`, `sponsorship`, `visa`, `authorized`), the result is `UNSURE` however high the score. The word list and both thresholds are constants in the code, tuned on the owner's real forms.
+
+**Unanswered questions.** Every `UNSURE` and `NO MATCH` question is appended to `unmatched.yaml` next to the answers file, as its wording, its closest entry id and its score, without repeats (compared after normalizing). It never holds an answer. The owner answers these by hand, then adds them to the answers file so the next run matches them.
+
+The command prints a final line with the three counts. Logs carry counts only.
+
+Terms findings per source are recorded here when each adapter is added.
+
+- **Himalayas (2026-12-22):** denied. Its terms forbid automated tools and its robots.txt disallows `/apply`.
+- **We Work Remotely (2026-12-22):** no collector adapter. Its robots.txt allows job pages but disallows `/job-seekers/account/`. The "Apply now" button on a listing leads to `/job-seekers/account/register`, an account sign-up page on that disallowed path, and the collector never logs in. No application form is reachable. A keyword scan of the terms page for scraping, crawling and automation found no prohibition, but the page was not read in full.

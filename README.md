@@ -55,94 +55,23 @@ job-digest/
 
 The codebase grows in small working increments ([docs/PLAN.md](docs/PLAN.md)). The full file-by-file layout is in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-repository-layout).
 
-Files never committed (blocked by `.gitignore` and a pre-commit hook): `.env`, `profile.yaml`, `*.db`, `*.sqlite`, `*.sqlite3`.
+Files never committed (blocked by `.gitignore` and a pre-commit hook): `.env`, `profile.yaml`, `*.db`, `*.sqlite`, `*.sqlite3`, `review/*.csv` and everything under `private/`.
 
 ---
 
 ## Run your own copy
 
-Job Digest is meant to be forked: each person runs their own fork with their own credentials and profile file. Nothing is shared between forks.
+Job Digest is meant to be forked: each person runs their own fork with their own credentials and profile file. Nothing is shared between forks. The full step-by-step guide, with the output to expect at each step, the secrets checklist and a troubleshooting table, is in [docs/HOWTO.md](docs/HOWTO.md#1-set-up-your-own-copy-from-scratch).
 
-### 1. Fork and clone
+In short:
 
-Fork this repository on GitHub, then:
+1. Fork and clone, then `uv sync` and `uv run pre-commit install`.
+2. Create a free Neon Postgres database and a Gmail app password.
+3. Copy `profile.example.yaml` to `profile.yaml` and `.env.example` to `.env`, edit them, and run `make validate`.
+4. Try it locally with `make dry-run`. Nothing is sent.
+5. Add the GitHub secrets (your profile goes in `JOB_DIGEST_PROFILE`), turn on the security settings, enable the workflows, and run **digest** once by hand.
 
-```bash
-git clone https://github.com/<you>/job-digest.git
-cd job-digest
-uv sync
-uv run pre-commit install
-```
-
-### 2. Create a database
-
-Create a free [Neon](https://neon.com) Postgres project and copy its connection string; change its scheme from `postgresql://` to `postgresql+psycopg://`. For local runs you can skip this and use a SQLite file.
-
-### 3. Set up email
-
-Job Digest sends through SMTP. With Gmail:
-
-1. Turn on 2-Step Verification for your Google account.
-2. Create an **app password** and use it as `SMTP_PASSWORD`.
-3. Use `smtp.gmail.com`, port `587`.
-
-Sending from your own address to your own address is the simplest setup.
-
-### 4. Write your profiles
-
-```bash
-cp profile.example.yaml profile.yaml
-cp .env.example .env
-```
-
-Edit `profile.yaml` with shared settings (timezone, eligible regions, languages, shared exclusions) and a `profiles:` list. Each profile has an `id`, a `name`, its own roles, skills and `profile_version`, and an optional `enabled` flag. A single search is a list of one. Put credentials in `.env`. Then check every profile:
-
-```bash
-make validate
-```
-
-### 5. Try it locally
-
-```bash
-make dry-run
-```
-
-This fetches, scores and prints the email that would be sent for each profile, with scores, without sending anything. After a fetch, use `make preview` to score the stored jobs again without calling Himalayas. Pass `PROFILE=<id>` to preview one search. Use it, with `job-digest explain`, to tune weights, `skills_saturation` and `min_fit`. `preview` and `dry-run` only work locally; they refuse to run in GitHub Actions because Actions logs on a public fork are public. Set `enabled: false` on a profile until you are ready for it to go out on the daily run.
-
-### 6. Add GitHub secrets
-
-In your fork: **Settings → Secrets and variables → Actions → New repository secret**.
-
-**Secrets checklist.** Tick each one off; a missing required secret stops the run with a message naming it.
-
-| ☐ | Secret | Required | Value |
-|---|---|---|---|
-| ☐ | `DATABASE_URL` | Yes | Your Neon connection string (`postgresql+psycopg://...`) |
-| ☐ | `SMTP_HOST` | Yes | e.g. `smtp.gmail.com` |
-| ☐ | `SMTP_PORT` | Yes | e.g. `587` |
-| ☐ | `SMTP_USERNAME` | Yes | Your email address |
-| ☐ | `SMTP_PASSWORD` | Yes | Your app password |
-| ☐ | `NOTIFY_TO` | Yes | Where every profile's digest goes |
-| ☐ | `ALERT_TO` | No | Where operator alerts go (defaults to `NOTIFY_TO`) |
-| ☐ | `JOB_DIGEST_PROFILE` | Yes | The full contents of your `profile.yaml` |
-
-Every secret here must also appear in `.env.example` and in the `env` block of `.github/workflows/digest.yml`; a test checks that the last two match. A secret can't be viewed after it is saved, so keep your local `profile.yaml`. When you change a profile, update the secret and bump that profile's `profile_version`.
-
-### 7. Turn on security features
-
-In **Settings → Code security**, enable secret scanning with push protection, Dependabot, and private vulnerability reporting. In **Settings → Actions → General**, set workflow permissions to read-only. The same settings can be switched on with the GitHub CLI: see [docs/HOWTO.md](docs/HOWTO.md#repository-security-setup-github-settings). Background: [docs/SECURITY.md](docs/SECURITY.md).
-
-### 8. Enable the workflows
-
-GitHub disables scheduled workflows on forks. Open the **Actions** tab, enable workflows, then run **digest** once by hand (**Run workflow**) to check everything works.
-
-The digest runs daily at **02:15 UTC** (`15 2 * * *`). To change the time, edit the `cron` line in `.github/workflows/digest.yml`. GitHub may start scheduled runs a little late.
-
-GitHub also disables schedules on public repositories after 60 days without activity; `keepalive.yml` prevents that.
-
-### 9. First emails
-
-The first digests may land in spam. Mark one as "Not spam" and later ones arrive in your inbox. Each enabled profile sends its own email, with the profile name in the subject.
+The first digests may land in spam; mark one as "Not spam".
 
 ---
 
@@ -169,6 +98,7 @@ Details: [docs/ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-configuration).
 | `job-digest run` | Full daily pipeline for every enabled profile |
 | `job-digest dry-run [--profile ID ...]` | Fetch, then preview (local only) |
 | `job-digest validate-profile` | Checks every profile for errors |
+| `job-digest answer [FILE]` | Match application-form questions to your answers file (`private/answers.yaml`), no AI (local only) |
 
 Local `job-digest` commands also load `.env` and prefer `profile.yaml` when those files exist, so you do not need to `source .env`. Quote values in `.env` if they contain `&`.
 
