@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Compact email renderer, SMTP notifier, daily pipeline, and `run` / `dry-run` commands.
 - Daily `digest.yml` workflow with manual dispatch.
 - CI and the daily digest install the exact versions in `uv.lock`.
+- Fixed: titles were cut at any hyphen, so a role title such as `AI-native Backend Engineer` matched every AI job and `Back-End` roles were rejected.
+- Himalayas searches filter by the profile's countries; WWR place tags in titles set the region.
+- `make review` exports picked and rejected jobs per profile to CSV for tuning the scoring.
 - `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
 - We Work Remotely source (Back-End and DevOps feeds); a job listed by two sources is sent once.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.

@@ -26,7 +26,10 @@ ALLOWED = (".env.example", "profile.example.yaml")
 
 
 def is_blocked(path: str) -> bool:
-    name = PurePosixPath(path.replace("\\", "/")).name
+    parts = PurePosixPath(path.replace("\\", "/"))
+    name = parts.name
+    if parts.parts[:1] == ("review",) and name.endswith(".csv"):
+        return True
     if name in ALLOWED:
         return False
     return any(fnmatch(name, pattern) for pattern in BLOCKED)

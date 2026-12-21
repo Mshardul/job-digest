@@ -27,7 +27,7 @@ Agents working in this repository must not read private files.
 
 - **gitleaks** scans staged changes for secrets.
 - **Private-key detector** (`detect-private-key`).
-- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml` and any `*.db` / `*.sqlite` / `*.sqlite3` file, even if `.gitignore` is bypassed with `git add -f`.
+- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml` and any `*.db` / `*.sqlite` / `*.sqlite3` file, and any `review/*.csv` export, even if `.gitignore` is bypassed with `git add -f`.
 
 ### 2.2 CI (every push and pull request)
 

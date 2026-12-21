@@ -209,6 +209,8 @@ To narrow a local run, set any of these in your shell; they win over `.env`:
 
 `make preview PROFILE=<id>` scores one profile.
 
+`make review` writes `review/<profile>.csv` with the jobs sent, the best ones not sent and a sample of rejected ones. Type your opinion in the `verdict` column to judge the scoring. The files are private and never committed.
+
 Tests never call live APIs; they use recorded fixtures in `tests/fixtures/`. AI coding agents follow [AGENTS.md](AGENTS.md).
 
 ## Staying up to date

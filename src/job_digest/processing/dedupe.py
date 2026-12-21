@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from job_digest.models.job import Job
+from job_digest.processing.normalize import normalize_title
 from job_digest.processing.scoring import ScoreResult
 
 PRIMARY_SOURCE = "himalayas"
@@ -34,11 +35,11 @@ def drop_cross_source_duplicates(
         key
         for job, result in scored
         if job.source == PRIMARY_SOURCE and result.fit >= min_fit
-        if (key := _key(job.company_normalized, job.title_normalized))
+        if (key := _key(job.company_normalized, normalize_title(job.title)))
     }
     kept: list[tuple[Job, ScoreResult]] = []
     for job, result in scored:
-        key = _key(job.company_normalized, job.title_normalized)
+        key = _key(job.company_normalized, normalize_title(job.title))
         if key:
             if sent_sources.get(key, set()) - {job.source}:
                 continue

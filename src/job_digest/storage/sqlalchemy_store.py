@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
+from job_digest.processing.normalize import normalize_title
 from job_digest.storage.base import (
     JobEvaluation,
     JobStoreFailure,
@@ -400,7 +401,7 @@ class SQLAlchemyStore:
                 select(
                     JobTable.source,
                     JobTable.company_normalized,
-                    JobTable.title_normalized,
+                    JobTable.title,
                 )
                 .join(SentHistoryTable, SentHistoryTable.job_id == JobTable.id)
                 .where(
@@ -408,7 +409,7 @@ class SQLAlchemyStore:
                     SentHistoryTable.profile_id == profile_id,
                 )
             )
-            return {(row[0], row[1], row[2]) for row in rows}
+            return {(row[0], row[1], normalize_title(row[2])) for row in rows}
 
     def start_run(self) -> RunRecord:
         with session_scope(self._engine) as session:  # type: Session

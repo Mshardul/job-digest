@@ -283,7 +283,7 @@ def test_himalayas_queries_come_from_evaluated_profiles(
     assert "tech lead" in source.queries
     assert "python" not in source.queries
     assert "Tech Lead" not in source.queries
-    assert "Python Tech Lead" in source.queries
+    assert "Python Tech Lead|country=India" in source.queries
 
 
 def test_page_is_stored_before_later_fetch_failure(

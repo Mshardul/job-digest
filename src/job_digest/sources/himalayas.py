@@ -17,6 +17,7 @@ from job_digest.processing.normalize import (
     normalize_company,
     normalize_title,
 )
+from job_digest.processing.queries import COUNTRY_MARK
 from job_digest.sources.http import HttpClient, SourceError
 
 SEARCH_URL = "https://himalayas.app/jobs/api/search"
@@ -231,11 +232,12 @@ class HimalayasSource:
         http = client or self._client
         if http is None:
             raise RuntimeError("HimalayasSource has no HTTP client")
+        text, _mark, country = query.partition(COUNTRY_MARK)
+        params: dict[str, str | int] = {"q": text, "sort": "recent"}
+        if country:
+            params["country"] = country
         for page in range(1, max_pages + 1):
-            payload = http.get_json(
-                SEARCH_URL,
-                {"q": query, "sort": "recent", "page": page},
-            )
+            payload = http.get_json(SEARCH_URL, {**params, "page": page})
             raw_jobs = payload.get("jobs") if isinstance(payload, dict) else None
             if not isinstance(raw_jobs, list) or not raw_jobs:
                 break

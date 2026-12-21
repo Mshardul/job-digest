@@ -16,7 +16,8 @@ def _title_hits(title: str, entries: list[str]) -> bool:
 
 
 def _matches_role_tier(job: Job, profile: Profile) -> bool:
-    title = job.title_normalized or normalize_title(job.title)
+    # Computed here, so rows stored by older rules are read correctly.
+    title = normalize_title(job.title)
     role_titles = [
         normalize_title(raw_title)
         for tier in profile.role_tiers

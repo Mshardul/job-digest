@@ -14,6 +14,7 @@ from job_digest.processing.normalize import (
     infer_seniority,
     normalize_company,
     normalize_title,
+    title_regions,
 )
 from job_digest.sources.himalayas import SourceStats, _plain_text
 from job_digest.sources.http import HttpClient, SourceError
@@ -62,7 +63,8 @@ def map_entry(entry: Any, now: datetime) -> Job | None:
         company_normalized=normalize_company(company),
         employment_type=str(employment) if employment else None,
         seniority=infer_seniority(title),
-        regions=_regions(str(entry.get("region") or "")),
+        # The feed says "Anywhere" for many jobs whose title names a place.
+        regions=_regions(str(entry.get("region") or "")) or title_regions(title),
         posted_at=datetime.fromtimestamp(timegm(published), tz=UTC),
         first_seen_at=now,
         last_seen_at=now,

@@ -11,7 +11,7 @@ JOB_DIGEST_TEST_POSTGRES_URL = postgresql+psycopg://jobdigest:jobdigest@localhos
 TEST_DEPS = test-db
 endif
 
-.PHONY: validate fetch preview send dry-run run test test-db test-db-stop
+.PHONY: validate fetch preview send dry-run run review test test-db test-db-stop
 
 test: $(TEST_DEPS)
 	cd "$(ROOT)" && JOB_DIGEST_TEST_POSTGRES_URL="$(JOB_DIGEST_TEST_POSTGRES_URL)" uv run pytest
@@ -40,6 +40,9 @@ preview:
 
 send:
 	$(JOB_DIGEST) send
+
+review:
+	$(JOB_DIGEST) export-review
 
 dry-run: validate fetch preview
 

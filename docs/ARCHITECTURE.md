@@ -53,6 +53,17 @@ Each adapter declares the environment variables it needs. At startup the run che
 
 Adapters used only by a fork stay in that fork.
 
+### 3.3 Before adding a source
+
+Every new job source goes through these steps, in order.
+
+1. **Permission.** Read the site's terms and `robots.txt`. Use the source only in ways they allow.
+2. **Feed first.** Use an API or RSS feed when there is one.
+3. **Trial call.** Count how often each job field is filled, and record the findings in SPEC §4.1.
+4. **Gaps.** Fill missing fields from the description, with text rules first and a free LLM only if rules are not enough.
+5. **Page scraping.** Only if the terms allow it, and only for fields still missing. Keep two scripts: one that maps the page structure, rerun when the site changes, and one that collects the fields.
+6. **Build.** Adapter, made-up sample fixtures, tests, and the SPEC update.
+
 ## 4. Configuration
 
 Configuration is split three ways by sensitivity.

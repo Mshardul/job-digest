@@ -97,7 +97,8 @@ def _locate_skill(skill: Skill, job: Job) -> SkillMatch | None:
 
 
 def _role_fit(job: Job, profile: Profile) -> tuple[int, int | None]:
-    title = job.title_normalized or normalize_title(job.title)
+    # Computed here, so rows stored by older rules are read correctly.
+    title = normalize_title(job.title)
     best_points = 0
     matched: int | None = None
     for tier in profile.role_tiers:

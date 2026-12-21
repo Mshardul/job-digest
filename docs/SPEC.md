@@ -124,6 +124,8 @@ A profile's candidates are the linked jobs posted within the last 30 days. If a 
 
 If a candidate was already evaluated for that profile, `profile_version` is unchanged, and the job fingerprint is unchanged, the stored evaluation is reused, including its matched skills. The fingerprint covers title, company, regions, description, tags, pay and posted time.
 
+For each country in `eligible_regions` (not `Worldwide`, `APAC` and other areas), every query is sent with that `country` filter. The common queries and the profile's top role title are also sent without it, to find jobs that name no country. With no country listed, nothing is filtered. On 2026-12-22, unfiltered searches had 0–3 of 20 results open to India; filtered ones had 20 of 20.
+
 ### 4.1 Query behaviour to confirm during the build
 
 The queries live in configuration, so adjusting them is a config change, not a code change. These behaviours are confirmed by trial calls before the queries are finalized:
@@ -139,7 +141,7 @@ Himalayas trial on 2026-12-20, with a 2-second pause between requests:
 - `guid` is unique per job and is the Himalayas listing URL. `applicationLink` is a different Himalayas URL. The adapter uses `guid` as `source_job_id` and `source_url`.
 - `totalCount` is capped at 5000. `q=backend engineer` and `q=python` both reported 5000. `q=tech lead` reported 644, while `q=tech` reported 2012, so a two-word `q` is closer to AND than OR, but matching is not limited to the title: only 11 of 20 `tech lead` page-1 titles contained both words.
 - `salaryPeriod` values seen: `annual`, `monthly`, `hourly`. `employmentType` values seen: `Full Time`, `Contractor`, `Temporary`, `Part Time`, `Intern`.
-- `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; queries stay without `country`, because region gates already run locally and a country filter can hide worldwide listings.
+- `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; queries now use it (§4.0), with a few unfiltered searches kept.
 - A later dry-run on 2026-12-20 fetched 96 jobs from `backend engineer`, `tech lead` and `python`. `tech lead` also returned sales and marketing "lead" roles; `python` also returned SEO and analyst roles. Two profiles then selected no jobs. That is why Himalayas search is now per profile (§4.0) and why a title that matches no role tier is excluded (§6.1).
 - `page=0` behaves like page 1. Page 251 still returned 20 jobs after `totalCount` 5000. Page 9999 returned an empty `jobs` list. The adapter still stops on an empty page and on `max_pages`.
 - A listing with a blank `guid` or a missing or non-numeric `pubDate` is skipped.
@@ -157,7 +159,7 @@ RemoteOK AND/OR remains open until that source is built.
 ### 4.3 Etiquette
 
 - A fixed, descriptive User-Agent on every request.
-- Distinct Himalayas queries may run up to 3 at a time. Each query worker waits a random 1–2 seconds between its own requests. Pages of one query stay sequential.
+- Himalayas queries run one at a time, with a random 1–2 seconds between requests. Running 3 at a time drew HTTP 429 in a trial on 2026-12-22.
 - A 1–2 second delay between requests to the same source when queries are not run in parallel (the client defaults to 2 seconds).
 - Exponential backoff on HTTP 429 and transient 5xx responses.
 - No live API calls in tests; tests use recorded fixtures.
@@ -173,7 +175,7 @@ RemoteOK AND/OR remains open until that source is built.
 - **Himalayas:** `locationRestrictions` and `timezoneRestrictions`; an empty list means worldwide / any timezone.
 - **RemoteOK:** free-text location field.
 - **Jobicy:** geo field from the API.
-- **WWR:** the `region` element of the RSS item. `Anywhere in the World` means worldwide (an empty list); `USA Only` and `UK Only` become `United States` and `United Kingdom`; any other `X Only` becomes `X`. The `country` and `state` elements are ignored.
+- **WWR:** the `region` element of the RSS item. `Anywhere in the World` means worldwide (an empty list); `USA Only` and `UK Only` become `United States` and `United Kingdom`; any other `X Only` becomes `X`. The `country` and `state` elements are ignored. When the element means worldwide, a place tag in the title, such as `(Mexico)` or `| USA |`, sets the region instead.
 
 ## 5. Normalization
 
@@ -211,7 +213,9 @@ Per-profile results of evaluation (status, score, matched skills, exclusion reas
 
 - Lowercase.
 - Expand abbreviations: `Sr.` / `Sr` → `senior`, `Jr.` → `junior`, `Eng.` → `engineer`, and similar.
-- Strip location and remote suffixes such as `(Remote)`, `– Germany`, `- Remote, APAC`.
+- Strip location and remote suffixes such as `(Remote)`, `– Germany`, `- Remote, APAC`. A dash suffix is cut only when it names a known place or remote word, and a hyphen inside a word is never a separator.
+- `back-end` and `back end` become `backend`; `full-stack` and `full stack` become `fullstack`.
+- Gates and scoring normalize the raw title and the profile's role titles the same way. A change to these rules scores stored jobs again.
 - Ignore punctuation and collapse whitespace.
 
 ### 5.3 Seniority
@@ -487,6 +491,7 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest send` | Evaluates jobs already stored and sends one email per enabled profile. Does not fetch |
 | `job-digest run` | The full daily pipeline (§3) for every enabled profile: fetch, then send |
 | `job-digest dry-run [--profile ID ...]` | Fetch, then preview. Local only — refuses to run inside GitHub Actions |
+| `job-digest export-review` | Writes `review/<profile>.csv` from stored evaluations: every job sent, the 30 best unsent and the 15 newest rejections per reason, with an empty `verdict` column. Verdicts already typed are kept on rewrite. Local only — refuses to run inside GitHub Actions. The files are private and gitignored |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
 | `make fetch` | Fetch Himalayas and store the pages |

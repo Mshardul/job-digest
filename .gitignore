@@ -12,6 +12,8 @@ profile.*.yaml
 *.sqlite
 *.sqlite3
 .turso/
+# Review exports reveal the profile's preferences.
+/review/
 
 # --- Logs and local output ---
 *.log

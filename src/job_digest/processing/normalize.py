@@ -21,20 +21,85 @@ SENIORITY_KEYWORDS = (
     "manager",
 )
 
-REMOTE_SUFFIX = re.compile(
-    r"""
-    (?:\s*[\(\[]\s*remote[^\)\]]*[\)\]]\s*)
-    |(?:\s*[-–—]\s*(?:remote|worldwide|anywhere)(?:\s*,\s*[\w\s]+)?\s*$)
-    |(?:\s*[-–—]\s*[A-Za-z][\w\s]*$)
-    """,
-    re.IGNORECASE | re.VERBOSE,
+# Words that may be cut from the end of a title. Anything else after a dash is
+# part of the title.
+LOCATIONS = frozenset(
+    """remote worldwide anywhere global apac emea latam asia europe eu africa
+    india germany france spain poland portugal netherlands ireland italy romania
+    us usa uk canada mexico brazil argentina colombia australia japan singapore
+    philippines bangalore bengaluru hyderabad pune mumbai delhi gurgaon chennai
+    """.split()
+) | {"united states", "united kingdom", "north america", "latin america"}
+
+CITIES_IN_INDIA = frozenset(
+    "bangalore bengaluru hyderabad pune mumbai delhi gurgaon chennai".split()
+)
+ANYWHERE_WORDS = frozenset({"remote", "worldwide", "anywhere", "global"})
+REGION_NAMES = {
+    "us": "United States",
+    "usa": "United States",
+    "uk": "United Kingdom",
+    "apac": "APAC",
+    "emea": "EMEA",
+    "latam": "LATAM",
+    "eu": "EU",
+}
+# Text in brackets, between pipes, or after a spaced dash.
+TITLE_TAG = re.compile(
+    r"[\(\[]([^\)\]]*)[\)\]]|\|([^|\(\)]*)|(?:\s[-–—]\s)([^|\(\)-]*)"
+)
+REMOTE_BRACKETS = re.compile(r"\s*[\(\[]\s*remote[^\)\]]*[\)\]]\s*", re.IGNORECASE)
+# A dash counts as a separator only with a space beside it, never in "Back-End".
+DASH_SEPARATOR = re.compile(r"\s+[-–—]\s*|\s*[-–—]\s+")
+# Spellings that mean the same role.
+COMPOUNDS = (
+    (re.compile(r"\bback[\s-]+end\b"), "backend"),
+    (re.compile(r"\bfull[\s-]+stack\b"), "fullstack"),
 )
 
 
+def _is_location(text: str) -> bool:
+    parts = [part.strip(" .").lower() for part in re.split(r"[,/|]", text)]
+    return all(part in LOCATIONS for part in parts)
+
+
+def _strip_location_suffix(title: str) -> str:
+    while separators := list(DASH_SEPARATOR.finditer(title)):
+        last = separators[-1]
+        if not _is_location(title[last.end() :]):
+            break
+        title = title[: last.start()]
+    return title
+
+
+def title_regions(title: str) -> list[str]:
+    """Places a title is tagged with, such as "(Mexico)" or "| USA |".
+
+    A tag counts only if every part of it is a known place or remote word.
+    """
+    found: list[str] = []
+    for match in TITLE_TAG.finditer(title):
+        tag = next((group for group in match.groups() if group), "")
+        if not tag.strip() or not _is_location(tag):
+            continue
+        for part in re.split(r"[,/]", tag):
+            key = part.strip(" .").lower()
+            if key in ANYWHERE_WORDS:
+                continue
+            if key in CITIES_IN_INDIA:
+                region = "India"
+            else:
+                region = REGION_NAMES.get(key, key.title())
+            if region not in found:
+                found.append(region)
+    return found
+
+
 def normalize_title(title: str) -> str:
-    text = title.strip()
-    text = REMOTE_SUFFIX.sub("", text)
-    text = text.lower()
+    text = REMOTE_BRACKETS.sub(" ", title.strip()).strip()
+    text = _strip_location_suffix(text).lower()
+    for pattern, replacement in COMPOUNDS:
+        text = pattern.sub(replacement, text)
     text = re.sub(r"[^\w\s]", " ", text)
     words = []
     for word in text.split():

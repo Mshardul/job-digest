@@ -247,3 +247,15 @@ def test_on_page_receives_each_fetched_page() -> None:
     assert requested == ["1", "2"]
     assert pages == [3, 1]
     assert len(jobs) == 4
+
+
+def test_country_in_query_becomes_a_parameter() -> None:
+    seen: list[tuple[str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        seen.append((params["q"], params.get("country")))
+        return httpx.Response(200, json={"jobs": []})
+
+    _source(handler).fetch_with_stats(["tech lead|country=India"], 1)
+    assert seen == [("tech lead", "India")]

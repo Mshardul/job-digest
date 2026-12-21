@@ -6,9 +6,11 @@ import argparse
 import logging
 import os
 import random
+import re
 import sys
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import job_digest.notifiers as notifiers
 import job_digest.renderers as renderers
@@ -24,6 +26,7 @@ from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 from job_digest.pipeline import run_pipeline
 from job_digest.redaction import setup_logging
+from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
 
@@ -47,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     preview.add_argument("--profile", action="append", dest="profiles")
     subparsers.add_parser("send", help="Evaluate stored jobs and send enabled profiles")
     subparsers.add_parser("validate-profile", help="Check the profile for errors")
+    subparsers.add_parser(
+        "export-review",
+        help="Write picked and rejected jobs to review/<profile>.csv",
+    )
     return parser
 
 
@@ -55,6 +62,32 @@ def _load_profiles_for_logging() -> list[Profile] | None:
         return load_profiles()
     except Exception:
         return None
+
+
+def _cmd_export_review() -> int:
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        print("export-review refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    ensure_schema()
+    store = storage_pkg.SQLAlchemyStore(settings)
+    since = datetime.now(UTC) - timedelta(days=settings.max_age_days)
+    try:
+        for profile in profiles:
+            rows = build_rows(store, profile, since)
+            name = re.sub(r"[^A-Za-z0-9_-]", "_", profile.id)
+            path = Path("review") / f"{name}.csv"
+            write_csv(path, rows)
+            print(f"{path}: {len(rows)} jobs")
+    finally:
+        store.close()
+    return 0
 
 
 def _cmd_validate_profile() -> int:
@@ -138,7 +171,7 @@ def _build_sources(
                 client_factory=make_client,
                 is_known=is_known,
                 now=lambda: datetime.now(UTC),
-                max_workers=3,
+                max_workers=1,  # parallel searches drew HTTP 429
             )
         )
     return built
@@ -274,6 +307,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             enabled_only=True,
             profile_ids=None,
         )
+    if args.command == "export-review":
+        return _cmd_export_review()
     if args.command == "dry-run":
         return _run_command(
             fetch=True,
