@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import yaml
 
-from job_digest.cli import main
+from job_digest.cli import _build_sources, main
+from job_digest.config.settings import Settings
+from job_digest.storage.schema import ensure_schema
+from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 
 
 def _minimal_profile() -> str:
@@ -123,3 +128,17 @@ def test_source_setup_failure_hides_database_url(
     assert code == 1
     assert "secret" not in captured.out + captured.err
     assert "postgresql+psycopg://user:secret@host/db" not in captured.out + captured.err
+
+
+def test_build_sources_includes_wwr_unless_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'build.db'}")
+    ensure_schema()
+    store = SQLAlchemyStore(Settings.from_env())
+    names = [s.name for s in _build_sources(Settings.from_env(), store)]
+    assert names == ["himalayas", "wwr"]
+    monkeypatch.setenv("JOB_DIGEST_WWR_ENABLED", "false")
+    names = [s.name for s in _build_sources(Settings.from_env(), store)]
+    assert names == ["himalayas"]
+    store.close()

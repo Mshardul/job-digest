@@ -108,6 +108,8 @@ Four sources are used. Remotive is not used: its public feed is small, delayed b
 
 Himalayas request count grows with the number of distinct per-profile queries and pages. The other sources stay at a handful of requests a day.
 
+We Work Remotely has no search, so every job from its two feeds is a candidate for every profile; the role gate (§6.1) does the filtering. A trial on 2026-12-22 found 214 listings from the last 30 days across both feeds, 168 of them marked "Anywhere in the World".
+
 ### 4.0 Per-profile Himalayas queries
 
 Each evaluated profile gets its own query list, built in this order and then deduplicated case-insensitively:
@@ -171,7 +173,7 @@ RemoteOK AND/OR remains open until that source is built.
 - **Himalayas:** `locationRestrictions` and `timezoneRestrictions`; an empty list means worldwide / any timezone.
 - **RemoteOK:** free-text location field.
 - **Jobicy:** geo field from the API.
-- **WWR:** region text inside the RSS item.
+- **WWR:** the `region` element of the RSS item. `Anywhere in the World` means worldwide (an empty list); `USA Only` and `UK Only` become `United States` and `United Kingdom`; any other `X Only` becomes `X`. The `country` and `state` elements are ignored.
 
 ## 5. Normalization
 
@@ -221,6 +223,8 @@ Taken from the source's structured field when one exists. Otherwise inferred fro
 - Two listings are the same job when their **normalized company** and **normalized title** both match. There is no date condition.
 - The richest copy is kept: one with pay listed and regions parsed beats one without.
 - The other copies are recorded in the kept job's `also_on` field.
+
+Until milestone 4 adds merging, a copy is skipped instead, per profile and only across sources: a job is not selected if another source's copy was already sent to that profile, and a non-Himalayas job is not selected if a Himalayas copy reaches `min_fit` in the same run. A job with no company or title never matches.
 
 ### 5.5 Closed jobs
 
@@ -389,7 +393,7 @@ Full-time · Staff · Worldwide · $150–180k/yr · 1d ago · via Himalayas
 Python, Go, AWS
 
 Senior Software Engineer — Foo · 58
-Contract · Senior · APAC · $70–90/hr · 12d ago · via WWR
+Contract · Senior · APAC · $70–90/hr · 12d ago · via We Work Remotely
 Python, Postgres
 ──────────
 Himalayas was unavailable today.
@@ -493,7 +497,7 @@ Alerts are separate from the digest and never appear in it.
 
 Migrate runs inside `fetch`, `preview` and `send`. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
 
-On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. Local `.env` values replace stale shell values. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
+On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. A value already set in the shell wins over `.env`, so one run can be overridden. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
 Further read-only commands for querying stored data are added as needed, for example `job-digest explain <job>` (score breakdown) and `job-digest funnel` (recent runs). Any command that prints job content refuses to run inside GitHub Actions.
 

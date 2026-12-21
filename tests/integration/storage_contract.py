@@ -394,3 +394,23 @@ def assert_batch_match_and_evaluation_reads(
     evaluations = store.get_evaluations("test-user", "backend-lead", [job.id])
     assert matches[job.id] == (1, "fingerprint-1")
     assert evaluations[job.id].fit == evaluation.fit
+
+
+def assert_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    store.upsert_jobs([sample_job])
+    job = store.get_job(sample_job.source, sample_job.source_job_id)
+    assert job is not None
+    assert job.id is not None
+    store.add_sent(
+        SentRecord(
+            user_id="test-user",
+            profile_id="a",
+            job_id=job.id,
+            sent_at=datetime(2024, 1, 16, 9, 30, 0, tzinfo=UTC),
+            run_id=1,
+        )
+    )
+    assert store.sent_job_keys("test-user", "a") == {
+        (job.source, job.company_normalized, job.title_normalized)
+    }
+    assert store.sent_job_keys("test-user", "b") == set()

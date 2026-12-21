@@ -108,3 +108,25 @@ def test_delay_callable_is_used_between_requests() -> None:
     client.get_json("https://example.test/jobs", {"page": 1})
     client.get_json("https://example.test/jobs", {"page": 2})
     assert sleeps == [1.2]
+
+
+def test_get_text_sends_accept_retries_and_follows_redirect() -> None:
+    attempts = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return httpx.Response(429)
+        if request.url.path == "/old":
+            return httpx.Response(301, headers={"Location": "/new"})
+        assert request.headers["Accept"] == "application/rss+xml"
+        return httpx.Response(200, text="<rss/>")
+
+    client = HttpClient(
+        user_agent="test",
+        delay_seconds=0,
+        transport=httpx.MockTransport(handler),
+        sleeper=lambda _: None,
+    )
+    body = client.get_text("https://example.test/old", "application/rss+xml")
+    assert body == "<rss/>"

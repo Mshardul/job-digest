@@ -15,6 +15,7 @@ from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
 from job_digest.storage.tables import Base
+from tests.integration.guard import require_test_database
 from tests.integration.storage_contract import (
     assert_add_sent_many_is_idempotent,
     assert_batch_evaluation_upsert,
@@ -28,7 +29,11 @@ from tests.integration.storage_contract import (
     assert_same_job_can_be_sent_to_two_profiles,
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
+    assert_sent_job_keys_per_profile,
 )
+
+if os.getenv("JOB_DIGEST_TEST_POSTGRES_URL"):
+    require_test_database(os.environ["JOB_DIGEST_TEST_POSTGRES_URL"])
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("JOB_DIGEST_TEST_POSTGRES_URL"),
@@ -200,3 +205,7 @@ def test_batch_match_and_evaluation_reads(
     store: SQLAlchemyStore, sample_job: Job, sample_evaluation: JobEvaluation
 ) -> None:
     assert_batch_match_and_evaluation_reads(store, sample_job, sample_evaluation)
+
+
+def test_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_job_keys_per_profile(store, sample_job)

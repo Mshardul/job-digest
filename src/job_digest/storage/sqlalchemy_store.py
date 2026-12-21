@@ -394,6 +394,22 @@ class SQLAlchemyStore:
             ).scalars()
             return set(rows)
 
+    def sent_job_keys(self, user_id: str, profile_id: str) -> set[tuple[str, str, str]]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(
+                    JobTable.source,
+                    JobTable.company_normalized,
+                    JobTable.title_normalized,
+                )
+                .join(SentHistoryTable, SentHistoryTable.job_id == JobTable.id)
+                .where(
+                    SentHistoryTable.user_id == user_id,
+                    SentHistoryTable.profile_id == profile_id,
+                )
+            )
+            return {(row[0], row[1], row[2]) for row in rows}
+
     def start_run(self) -> RunRecord:
         with session_scope(self._engine) as session:  # type: Session
             run = RunTable(

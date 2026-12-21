@@ -14,7 +14,7 @@ SOURCE_LABELS = {
     "himalayas": "Himalayas",
     "jobicy": "Jobicy",
     "remoteok": "RemoteOK",
-    "wwr": "WWR",
+    "wwr": "We Work Remotely",
 }
 
 

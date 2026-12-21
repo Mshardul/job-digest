@@ -13,6 +13,7 @@ from typing import Any, Literal
 from job_digest.config.profile import Profile
 from job_digest.config.settings import Settings, SourceSettings
 from job_digest.models.job import Job
+from job_digest.processing.dedupe import drop_cross_source_duplicates
 from job_digest.processing.fingerprint import job_fingerprint
 from job_digest.processing.gates import evaluate_gates
 from job_digest.processing.queries import himalayas_queries, union_queries
@@ -407,7 +408,11 @@ def run_pipeline(
                 len(evaluations),
             )
             selected, thin_day = select_jobs(
-                scored,
+                drop_cross_source_duplicates(
+                    scored,
+                    storage.sent_job_keys(profile.user_id, profile.id),
+                    profile.min_fit,
+                ),
                 profile,
                 now,
                 settings.recent_days,

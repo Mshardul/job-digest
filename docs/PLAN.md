@@ -86,6 +86,8 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 
 ## Milestone 3 — Jobicy, RemoteOK, WWR
 
+**WWR is built**, ahead of the other two, because on 2026-12-22 it had far more listings open to anywhere (see SPEC §4). It includes skipping cross-source copies (SPEC §5.4).
+
 **Build:** the three remaining source adapters, each with fixtures and tests.
 
 **Verify by trial:** AND/OR meaning of RemoteOK multi-tag filters; which sources return a complete feed.
@@ -157,6 +159,7 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 - **Filtering:** timezone-overlap filtering using the stored `timezone_restriction`.
 - **Pay:** pay-based scoring, with currency conversion.
 - **Eligibility:** an LLM check for jobs whose regions are unknown.
+- **Apply helper:** a Claude skill (or similar) that works from the digest lists. First version: a list of the questions application forms most often ask (gathered from dry runs) with prepared answers; features are added from there, and whether it also evaluates jobs or fills forms is still open. The answers and any CV are personal data: they stay in a gitignored local file, never in this repository.
 - **Outreach:** a separate project (browser extension) that drafts cold emails for the job page being viewed. Not part of this repository.
 - **Calibration:** a `label <job> good|bad` command to build a labelled set for tuning weights.
 - **Liveness:** a pre-send check that the apply link still works, for the selected jobs only.

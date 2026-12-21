@@ -69,7 +69,7 @@ Notes:
 - A real profile never appears in the repository, not even as the example. Docs and the spec describe how the profile works and use neutral sample values; anything private lives in the profile secret.
 - A GitHub secret cannot be read back once saved, so keep a local copy of `profile.yaml`.
 - One secret holds every profile. `job-digest validate-profile` checks every profile locally, and runs as the first step of every workflow. `run` sends only profiles with `enabled: true`; `dry-run` evaluates every profile unless `--profile <id>` is given.
-- Local commands load `.env` when it exists, and use `profile.yaml` when that file exists. GitHub Actions uses secrets only. Local make targets are `validate`, `fetch`, `preview`, `send`, `dry-run` and `run`.
+- Local commands load `.env` when it exists, and use `profile.yaml` when that file exists. GitHub Actions uses secrets only. A shell value wins over `.env`. Local make targets are `validate`, `fetch`, `preview`, `send`, `dry-run` and `run`, plus `test`, `test-db` and `test-db-stop` for tests against a throwaway Docker Postgres. Those tests drop every table and refuse a database whose name does not end in `_test`.
 - Profile merge rules, ids and the `enabled` flag are defined in SPEC §2.5.
 - Settings overrides use the `JOB_DIGEST_` prefix (for example `JOB_DIGEST_RECENT_DAYS`, `JOB_DIGEST_ALERTS_ENABLED`, `JOB_DIGEST_DB_WARMUP_ON_START`).
 

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Sample</title>
+    <item>
+      <title>Example Co: Backend Engineer</title>
+      <region>Anywhere in the World</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/anywhere</guid>
+      <link>https://example.test/remote-jobs/anywhere</link>
+    </item>
+    <item>
+      <title>Example Co: Data Engineer</title>
+      <region>USA Only</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/usa</guid>
+      <link>https://example.test/remote-jobs/usa</link>
+    </item>
+    <item>
+      <title>Sample Inc: Tech Lead</title>
+      <region>Asia Only</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/asia</guid>
+      <link>https://example.test/remote-jobs/asia</link>
+    </item>
+    <item>
+      <title>Backend Developer</title>
+      <region>Anywhere in the World</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/plain</guid>
+      <link>https://example.test/remote-jobs/plain</link>
+    </item>
+    <item>
+      <title>Example Co: Engineer: Platform</title>
+      <region>Anywhere in the World</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/colons</guid>
+      <link>https://example.test/remote-jobs/colons</link>
+    </item>
+    <item>
+      <title>Example Co: Undated Role</title>
+      <region>Anywhere in the World</region>
+      <type>Full-Time</type>
+      <skills>Python, Go</skills>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <guid>https://example.test/remote-jobs/undated</guid>
+      <link>https://example.test/remote-jobs/undated</link>
+    </item>
+  </channel>
+</rss>

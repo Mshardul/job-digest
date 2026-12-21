@@ -23,6 +23,7 @@ from tests.integration.storage_contract import (
     assert_same_job_can_be_sent_to_two_profiles,
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
+    assert_sent_job_keys_per_profile,
 )
 
 
@@ -350,3 +351,7 @@ def test_migration_creates_profile_keyed_tables(temp_db: str) -> None:
         pk = inspector.get_pk_constraint(table)
         assert pk["constrained_columns"] == ["user_id", "profile_id", "job_id"]
     engine.dispose()
+
+
+def test_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_job_keys_per_profile(store, sample_job)

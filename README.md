@@ -191,6 +191,24 @@ uv run pytest
 uv run pre-commit run --all-files
 ```
 
+`uv run pytest` skips the Postgres tests. To run everything, start Docker and use:
+
+```bash
+make test          # starts a throwaway Postgres container, then runs all tests
+make test-db-stop  # removes the container
+```
+
+To narrow a local run, set any of these in your shell; they win over `.env`:
+
+| Variable | Effect |
+|---|---|
+| `DATABASE_URL=sqlite:////tmp/try.db` | use a scratch database instead of the real one |
+| `JOB_DIGEST_HIMALAYAS_ENABLED=false`, `JOB_DIGEST_WWR_ENABLED=false` | turn a source off |
+| `JOB_DIGEST_MAX_PAGES_PER_QUERY=1` | fetch fewer Himalayas pages |
+| `JOB_DIGEST_TOP_N=3` | shorter emails |
+
+`make preview PROFILE=<id>` scores one profile.
+
 Tests never call live APIs; they use recorded fixtures in `tests/fixtures/`. AI coding agents follow [AGENTS.md](AGENTS.md).
 
 ## Staying up to date

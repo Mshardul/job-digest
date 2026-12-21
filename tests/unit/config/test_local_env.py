@@ -45,7 +45,7 @@ def test_load_local_config_reads_dotenv_and_profile_file(
     assert os.environ["JOB_DIGEST_PROFILE"] == "user_id: from-file\n"
 
 
-def test_dotenv_overrides_stale_shell_value(
+def test_shell_value_wins_over_dotenv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
@@ -56,7 +56,7 @@ def test_dotenv_overrides_stale_shell_value(
 
     load_local_config(tmp_path)
 
-    assert os.environ["DATABASE_URL"] == "sqlite:///local.db"
+    assert os.environ["DATABASE_URL"] == "sqlite:///stale.db"
 
 
 def test_profile_file_overrides_stale_env_profile(

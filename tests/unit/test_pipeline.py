@@ -513,3 +513,25 @@ def test_fetch_only_stores_jobs_and_does_not_send(
     assert store.get_job("himalayas", "job-1") is not None
     assert notifier.sent == []
     assert summary.per_profile == {}
+
+
+def test_wwr_jobs_reach_every_profile_and_duplicates_are_skipped(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def wwr_job(job_id: str, company: str) -> Job:
+        return _job(job_id).model_copy(
+            update={
+                "source": "wwr",
+                "company": company,
+                "company_normalized": company.lower(),
+            }
+        )
+
+    wwr = FakeSource([wwr_job("copy", "Northwind Labs"), wwr_job("new", "Acme")])
+    wwr.name = "wwr"
+    summary, notifier = _run(store, monkeypatch, sources=[FakeSource([_job()]), wwr])
+    assert notifier is not None
+    assert [result.selected for result in summary.per_profile.values()] == [2, 2]
+    for _to, email in notifier.sent:
+        assert email.text.count("Northwind Labs") == 1
+        assert "via We Work Remotely" in email.text

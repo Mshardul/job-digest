@@ -31,7 +31,9 @@ def load_local_config(directory: Path | None = None) -> None:
     env_path = root / ".env"
     if env_path.is_file():
         for key, value in parse_env_file(env_path).items():
-            os.environ[key] = value
+            # A value already set in the shell wins, so one run can override.
+            if not os.environ.get(key):
+                os.environ[key] = value
     profile_path = root / "profile.yaml"
     if profile_path.is_file():
         os.environ["JOB_DIGEST_PROFILE"] = profile_path.read_text(encoding="utf-8")

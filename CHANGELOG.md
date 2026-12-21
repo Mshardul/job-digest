@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Compact email renderer, SMTP notifier, daily pipeline, and `run` / `dry-run` commands.
 - Daily `digest.yml` workflow with manual dispatch.
 - CI and the daily digest install the exact versions in `uv.lock`.
+- `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
+- We Work Remotely source (Back-End and DevOps feeds); a job listed by two sources is sent once.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.
 - Job pages are stored in batches as they arrive. A row that cannot be stored is skipped and reported; the rest of the page is kept.
 - Evaluation writes are batched, and the run logs count-only progress while profiles are scored.

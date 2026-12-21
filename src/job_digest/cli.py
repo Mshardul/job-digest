@@ -99,7 +99,7 @@ def _previous_fetch_incomplete(store: storage_pkg.SQLAlchemyStore) -> bool:
     return not last.funnel.get("fetch_complete", 1)
 
 
-def _himalayas_client(counter: RequestCounter) -> HttpClient:
+def _source_client(counter: RequestCounter) -> HttpClient:
     return HttpClient(
         user_agent="JobDigest/0.1 (+https://github.com/Mshardul/job-digest)",
         delay_seconds=lambda: random.uniform(1.0, 2.0),
@@ -118,12 +118,19 @@ def _build_sources(
         return source_job_id in known_ids
 
     for name in _enabled_source_names(settings):
+        if name == "wwr":
+            built.append(
+                sources.WwrSource(
+                    client=_source_client(RequestCounter()),
+                    now=lambda: datetime.now(UTC),
+                )
+            )
         if name != "himalayas":
             continue
         counter = RequestCounter()
 
         def make_client(counter: RequestCounter = counter) -> HttpClient:
-            return _himalayas_client(counter)
+            return _source_client(counter)
 
         built.append(
             sources.HimalayasSource(

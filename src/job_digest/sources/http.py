@@ -65,6 +65,18 @@ class HttpClient:
         return float(self._delay_seconds)
 
     def get_json(self, url: str, params: dict[str, str | int]) -> Any:
+        return self._get(url, params=params).json()
+
+    def get_text(self, url: str, accept: str) -> str:
+        return self._get(url, headers={"Accept": accept}, follow_redirects=True).text
+
+    def _get(
+        self,
+        url: str,
+        params: dict[str, str | int] | None = None,
+        headers: dict[str, str] | None = None,
+        follow_redirects: bool = False,
+    ) -> httpx.Response:
         last_error: Exception | None = None
         host = urlparse(url).netloc or "source"
         for attempt in range(self._max_retries):
@@ -90,7 +102,12 @@ class HttpClient:
             )
             started = time.monotonic()
             try:
-                response = self._client.get(url, params=params)
+                response = self._client.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    follow_redirects=follow_redirects,
+                )
             except httpx.HTTPError as exc:
                 last_error = exc
                 with self._lock:
@@ -129,7 +146,7 @@ class HttpClient:
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
                 raise SourceError(f"HTTP {response.status_code}") from exc
-            return response.json()
+            return response
 
         raise SourceError(
             f"request failed after {self._max_retries} attempts"
