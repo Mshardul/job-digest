@@ -19,7 +19,7 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 | Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness and the language penalty deferred (`score` equals `fit`) |
 | Selection | top 10 by score, newest first on ties, recent bucket first, independently per profile |
 | Email | one compact list per enabled profile over Gmail SMTP, subject tagged with the profile name; thin-day and empty-day notes; all to `NOTIFY_TO` |
-| Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the README checklist |
+| Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the README checklist; CI and the digest install from `uv.lock` |
 
 **Deferred** (stays in scope for v1): the other three sources, cross-source dedupe, closed-job detection, the remote gate (needed once non-Himalayas sources land), the completeness component and the other-language penalty, score-breakdown commands (`explain`, `funnel`), operator alerts, retention, keepalive, remaining email template polish, flagging jobs that appear under several profiles.
 

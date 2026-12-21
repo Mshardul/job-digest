@@ -8,11 +8,13 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import create_engine
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
+from job_digest.storage.tables import Base
 from tests.integration.storage_contract import (
     assert_add_sent_many_is_idempotent,
     assert_batch_evaluation_upsert,
@@ -40,22 +42,33 @@ def _alembic_config(database_url: str) -> Config:
     return alembic_cfg
 
 
+def _delete_all_rows(database_url: str) -> None:
+    """Empty the tables so a downgrade never has to narrow stored values."""
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        for table in reversed(Base.metadata.sorted_tables):
+            connection.execute(table.delete())
+    engine.dispose()
+
+
 @pytest.fixture
 def store() -> Iterator[SQLAlchemyStore]:
     database_url = os.environ["JOB_DIGEST_TEST_POSTGRES_URL"]
     os.environ["DATABASE_URL"] = database_url
     alembic_cfg = _alembic_config(database_url)
     command.upgrade(alembic_cfg, "head")
+    _delete_all_rows(database_url)
     command.downgrade(alembic_cfg, "base")
     command.upgrade(alembic_cfg, "head")
     db_store = SQLAlchemyStore(Settings.from_env())
     yield db_store
     db_store.close()
+    _delete_all_rows(database_url)
     command.downgrade(alembic_cfg, "base")
 
 
 def test_postgres_upgrade_head() -> None:
-    from sqlalchemy import create_engine, inspect
+    from sqlalchemy import inspect
 
     database_url = os.environ["JOB_DIGEST_TEST_POSTGRES_URL"]
     os.environ["DATABASE_URL"] = database_url

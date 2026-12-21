@@ -20,12 +20,12 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: python3 -m pip install --upgrade pip && python3 -m pip install . pyyaml
+        run: python3 -m pip install uv==0.11.8 && uv sync --locked --no-dev
 
       - name: Validate profile
         env:
           JOB_DIGEST_PROFILE: ${{ secrets.JOB_DIGEST_PROFILE }}
-        run: job-digest validate-profile
+        run: uv run --no-sync job-digest validate-profile
 
       - name: Run digest
         env:
@@ -37,4 +37,4 @@ jobs:
           NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
           ALERT_TO: ${{ secrets.ALERT_TO }}
           JOB_DIGEST_PROFILE: ${{ secrets.JOB_DIGEST_PROFILE }}
-        run: job-digest run
+        run: uv run --no-sync job-digest run

@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Region parsing, per-profile gates, role and skills scoring, and top-10 selection.
 - Compact email renderer, SMTP notifier, daily pipeline, and `run` / `dry-run` commands.
 - Daily `digest.yml` workflow with manual dispatch.
+- CI and the daily digest install the exact versions in `uv.lock`.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.
 - Job pages are stored in batches as they arrive. A row that cannot be stored is skipped and reported; the rest of the page is kept.
 - Evaluation writes are batched, and the run logs count-only progress while profiles are scored.

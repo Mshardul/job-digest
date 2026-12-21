@@ -54,18 +54,18 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: python3 -m pip install --upgrade pip && python3 -m pip install -e '.[dev]' pyyaml
+        run: python3 -m pip install uv==0.11.8 && uv sync --locked
 
       - name: Check formatting
-        run: ruff format --check .
+        run: uv run --no-sync ruff format --check .
 
       - name: Lint
-        run: ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Type check
-        run: mypy src
+        run: uv run --no-sync mypy src
 
       - name: Test
         env:
           JOB_DIGEST_TEST_POSTGRES_URL: postgresql+psycopg://jobdigest:jobdigest@localhost:5432/jobdigest
-        run: pytest
+        run: uv run --no-sync pytest
