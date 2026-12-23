@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from job_digest.config.settings import Settings
 
 
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in list(os.environ.keys()):
-        if key.startswith("JOB_DIGEST_"):
-            monkeypatch.delenv(key, raising=False)
-
     settings = Settings.from_env()
 
     assert settings.max_pages_per_query == 3
@@ -44,10 +38,6 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in list(os.environ.keys()):
-        if key.startswith("JOB_DIGEST_"):
-            monkeypatch.delenv(key, raising=False)
-
     monkeypatch.setenv("JOB_DIGEST_MAX_PAGES_PER_QUERY", "5")
     monkeypatch.setenv("JOB_DIGEST_RECENT_DAYS", "14")
     monkeypatch.setenv("JOB_DIGEST_MAX_AGE_DAYS", "60")
@@ -66,10 +56,6 @@ def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_settings_source_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in list(os.environ.keys()):
-        if key.startswith("JOB_DIGEST_"):
-            monkeypatch.delenv(key, raising=False)
-
     monkeypatch.setenv("JOB_DIGEST_HIMALAYAS_ENABLED", "false")
     monkeypatch.setenv("JOB_DIGEST_HIMALAYAS_QUERIES", "custom query 1,custom query 2")
     monkeypatch.setenv("JOB_DIGEST_JOBICY_ENABLED", "false")
@@ -121,9 +107,6 @@ def test_missing_required_env_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         MissingRequiredEnvVarsError,
         ensure_required_env_vars,
     )
-
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("NOTIFY_TO", raising=False)
 
     with pytest.raises(MissingRequiredEnvVarsError) as exc_info:
         ensure_required_env_vars(["DATABASE_URL", "NOTIFY_TO"])

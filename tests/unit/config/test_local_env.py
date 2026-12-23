@@ -31,9 +31,6 @@ def test_parse_env_file_keeps_ampersand_in_quoted_url(tmp_path: Path) -> None:
 def test_load_local_config_reads_dotenv_and_profile_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("JOB_DIGEST_PROFILE", raising=False)
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     (tmp_path / ".env").write_text(
         "DATABASE_URL=sqlite:///local.db\n", encoding="utf-8"
     )
@@ -48,7 +45,6 @@ def test_load_local_config_reads_dotenv_and_profile_file(
 def test_shell_value_wins_over_dotenv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("DATABASE_URL", "sqlite:///stale.db")
     (tmp_path / ".env").write_text(
         "DATABASE_URL=sqlite:///local.db\n", encoding="utf-8"
@@ -62,7 +58,6 @@ def test_shell_value_wins_over_dotenv(
 def test_profile_file_overrides_stale_env_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("JOB_DIGEST_PROFILE", "user_id: from-env\n")
     (tmp_path / "profile.yaml").write_text("user_id: from-file\n", encoding="utf-8")
 

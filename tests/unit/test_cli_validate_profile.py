@@ -32,7 +32,6 @@ def _valid_file() -> dict[str, Any]:
 def test_validate_profile_success(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv(PROFILE_ENV_VAR, yaml.safe_dump(_valid_file()))
     code = main(["validate-profile"])
     captured = capsys.readouterr()
@@ -44,7 +43,6 @@ def test_validate_profile_success(
 def test_validate_profile_failure_is_specific_and_nonzero(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     data = deepcopy(_valid_file())
     data.pop("user_id")
     monkeypatch.setenv(PROFILE_ENV_VAR, yaml.safe_dump(data))
@@ -61,7 +59,6 @@ def test_validate_profile_failure_is_specific_and_nonzero(
 def test_validate_profile_warns_for_low_min_fit(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     data = deepcopy(_valid_file())
     data["min_fit"] = data["scoring"]["skills_fit"]
     monkeypatch.setenv(PROFILE_ENV_VAR, yaml.safe_dump(data))
@@ -79,9 +76,8 @@ def test_validate_profile_hides_ids_in_github_actions(
 ) -> None:
     data = deepcopy(_valid_file())
     data["min_fit"] = data["scoring"]["skills_fit"]
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv(PROFILE_ENV_VAR, yaml.safe_dump(data))
-    code = main(["validate-profile"])
+    code = main(["validate-profile"], env={"GITHUB_ACTIONS": "true"})
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     assert code == 0

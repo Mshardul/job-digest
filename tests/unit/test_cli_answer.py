@@ -98,11 +98,12 @@ def test_profile_flag_picks_the_override(
 def test_refuses_in_github_actions(
     files: tuple[Path, Path],
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     answers, questions = files
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    code = main(["answer", str(questions), "--answers", str(answers)])
+    code = main(
+        ["answer", str(questions), "--answers", str(answers)],
+        env={"GITHUB_ACTIONS": "true"},
+    )
     captured = capsys.readouterr()
     assert code == 2
     assert "refuses to run in GitHub Actions" in captured.err

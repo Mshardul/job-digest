@@ -131,8 +131,7 @@ def test_rewriting_keeps_typed_verdicts(tmp_path: Path) -> None:
 
 
 def test_export_review_refuses_in_github_actions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    assert main(["export-review"]) == 2
+    assert main(["export-review"], env={"GITHUB_ACTIONS": "true"}) == 2
     assert capsys.readouterr().out == ""

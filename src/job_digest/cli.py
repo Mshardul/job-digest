@@ -8,7 +8,7 @@ import os
 import random
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -87,8 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_answer(args: argparse.Namespace) -> int:
-    if os.getenv("GITHUB_ACTIONS") == "true":
+def _in_actions(env: Mapping[str, str]) -> bool:
+    return env.get("GITHUB_ACTIONS") == "true"
+
+
+def _cmd_answer(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
         print("answer refuses to run in GitHub Actions", file=sys.stderr)
         return 2
     answers_path = Path(args.answers)
@@ -137,8 +141,8 @@ def _load_profiles_for_logging() -> list[Profile] | None:
         return None
 
 
-def _cmd_export_review() -> int:
-    if os.getenv("GITHUB_ACTIONS") == "true":
+def _cmd_export_review(env: Mapping[str, str]) -> int:
+    if _in_actions(env):
         print("export-review refuses to run in GitHub Actions", file=sys.stderr)
         return 2
     settings = Settings.from_env()
@@ -163,8 +167,8 @@ def _cmd_export_review() -> int:
     return 0
 
 
-def _cmd_explain(args: argparse.Namespace) -> int:
-    if os.getenv("GITHUB_ACTIONS") == "true":
+def _cmd_explain(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
         print("explain refuses to run in GitHub Actions", file=sys.stderr)
         return 2
     settings = Settings.from_env()
@@ -197,8 +201,8 @@ def _cmd_explain(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_funnel(args: argparse.Namespace) -> int:
-    if os.getenv("GITHUB_ACTIONS") == "true":
+def _cmd_funnel(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
         print("funnel refuses to run in GitHub Actions", file=sys.stderr)
         return 2
     if args.runs < 1:
@@ -220,10 +224,9 @@ def _cmd_funnel(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_validate_profile() -> int:
+def _cmd_validate_profile(env: Mapping[str, str]) -> int:
     errors, warnings = validate_profile()
-    in_actions = os.getenv("GITHUB_ACTIONS") == "true"
-    if in_actions:
+    if _in_actions(env):
         if warnings:
             print(f"{len(warnings)} warnings", file=sys.stderr)
         if errors:
@@ -315,9 +318,11 @@ def _run_command(
     print_preview: bool,
     enabled_only: bool,
     profile_ids: list[str] | None,
+    env: Mapping[str, str],
     refuse_in_actions: str | None = None,
 ) -> int:
-    if refuse_in_actions and os.getenv("GITHUB_ACTIONS") == "true":
+    in_actions = _in_actions(env)
+    if refuse_in_actions and in_actions:
         print(f"{refuse_in_actions} refuses to run in GitHub Actions", file=sys.stderr)
         return 2
 
@@ -346,7 +351,7 @@ def _run_command(
         known = {profile.id for profile in profiles}
         missing = [profile_id for profile_id in profile_ids if profile_id not in known]
         if missing:
-            if os.getenv("GITHUB_ACTIONS") == "true":
+            if in_actions:
                 print("Unknown profile id.", file=sys.stderr)
             else:
                 print(
@@ -403,7 +408,7 @@ def _run_command(
 
     if summary.store_failures:
         logger.info("store failures: %s", len(summary.store_failures))
-        if os.getenv("GITHUB_ACTIONS") != "true":
+        if not in_actions:
             for failure in summary.store_failures:
                 print(
                     f"could not store {failure.source} "
@@ -418,7 +423,10 @@ def _run_command(
     return 0 if summary.outcome == "ok" else 1
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
+) -> int:
+    env = os.environ if env is None else env
     if os.getenv("PYTEST_CURRENT_TEST") is None:
         load_local_config()
     profiles = _load_profiles_for_logging()
@@ -427,7 +435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "validate-profile":
-        return _cmd_validate_profile()
+        return _cmd_validate_profile(env)
     if args.command == "run":
         return _run_command(
             fetch=True,
@@ -436,15 +444,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             print_preview=False,
             enabled_only=True,
             profile_ids=None,
+            env=env,
         )
     if args.command == "export-review":
-        return _cmd_export_review()
+        return _cmd_export_review(env)
     if args.command == "explain":
-        return _cmd_explain(args)
+        return _cmd_explain(args, env)
     if args.command == "funnel":
-        return _cmd_funnel(args)
+        return _cmd_funnel(args, env)
     if args.command == "answer":
-        return _cmd_answer(args)
+        return _cmd_answer(args, env)
     if args.command == "dry-run":
         return _run_command(
             fetch=True,
@@ -454,6 +463,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             enabled_only=False,
             profile_ids=args.profiles,
             refuse_in_actions="dry-run",
+            env=env,
         )
     if args.command == "fetch":
         return _run_command(
@@ -463,6 +473,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print_preview=False,
             enabled_only=args.enabled,
             profile_ids=args.profiles,
+            env=env,
         )
     if args.command == "preview":
         return _run_command(
@@ -473,6 +484,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             enabled_only=False,
             profile_ids=args.profiles,
             refuse_in_actions="preview",
+            env=env,
         )
     if args.command == "send":
         return _run_command(
@@ -482,6 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print_preview=False,
             enabled_only=True,
             profile_ids=None,
+            env=env,
         )
     parser.error("a command is required")
     return 2

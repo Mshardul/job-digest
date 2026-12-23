@@ -32,20 +32,18 @@ def _minimal_profile() -> str:
 
 
 def test_dry_run_refuses_in_github_actions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    code = main(["dry-run"])
+    code = main(["dry-run"], env={"GITHUB_ACTIONS": "true"})
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
 
 
 def test_preview_refuses_in_github_actions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    code = main(["preview"])
+    code = main(["preview"], env={"GITHUB_ACTIONS": "true"})
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
@@ -54,16 +52,6 @@ def test_preview_refuses_in_github_actions(
 def test_run_stops_naming_missing_env_vars(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for name in [
-        "DATABASE_URL",
-        "SMTP_HOST",
-        "SMTP_PORT",
-        "SMTP_USERNAME",
-        "SMTP_PASSWORD",
-        "NOTIFY_TO",
-        "JOB_DIGEST_PROFILE",
-    ]:
-        monkeypatch.delenv(name, raising=False)
     code = main(["run"])
     captured = capsys.readouterr()
     assert code == 1
@@ -93,7 +81,6 @@ def test_unknown_profile_id_fails_locally(
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "sqlite:///unused.db")
     monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     code = main(["preview", "--profile", "does-not-exist"])
     captured = capsys.readouterr()
     assert code == 1
@@ -103,10 +90,11 @@ def test_unknown_profile_id_fails_locally(
 def test_unknown_profile_id_hides_id_in_github_actions(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///unused.db")
     monkeypatch.setenv("JOB_DIGEST_PROFILE", _minimal_profile())
-    code = main(["fetch", "--profile", "does-not-exist"])
+    code = main(
+        ["fetch", "--profile", "does-not-exist"], env={"GITHUB_ACTIONS": "true"}
+    )
     captured = capsys.readouterr()
     assert code == 1
     assert "does-not-exist" not in captured.out + captured.err

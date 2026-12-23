@@ -20,8 +20,6 @@ def test_find_missing_env_vars_names_missing(monkeypatch: pytest.MonkeyPatch) ->
 def test_ensure_required_env_vars_stops_and_names_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("SMTP_HOST", raising=False)
     with pytest.raises(MissingRequiredEnvVarsError) as exc:
         ensure_required_env_vars(["DATABASE_URL", "SMTP_HOST"])
     message = str(exc.value)
