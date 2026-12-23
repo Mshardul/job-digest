@@ -37,7 +37,7 @@ The goal is a list short enough to read over coffee: at most ten jobs per profil
 - Flagging a job that appears under several of a user's profiles, or showing which profiles overlap most.
 - Outreach help (finding contacts, drafting cold emails). Planned as a separate project; see PLAN.md.
 
-The apply helper (§14) is separate from the daily pipeline and is not part of the digest.
+Wingman (§14) is separate from the daily pipeline and is not part of the digest.
 
 These are tracked in the backlog in [PLAN.md](PLAN.md).
 
@@ -553,14 +553,14 @@ Further read-only commands for querying stored data are added as needed. Any com
 | Remaining email template polish | Milestone 7 |
 | Schedule keepalive mechanism | Milestone 8 |
 
-## 14. Apply helper
+## 14. Wingman
 
-A personal helper for the owner's applications. It is separate from the daily pipeline: it never runs in GitHub Actions, never touches the database, and nothing in §3 depends on it. Design: `docs/superpowers/specs/2026-12-22-apply-helper-design.md`.
+Wingman is the owner's application assistant (called the apply helper before 2026-12-23). It is separate from the daily pipeline: it never runs in GitHub Actions, never touches the database, and nothing in §3 depends on it. Design: `docs/superpowers/specs/2026-12-22-apply-helper-design.md` (v1) and `docs/superpowers/specs/2026-12-23-wingman-design.md` (direction after v1).
 
 ### 14.1 Scope (v1)
 
 - A bank of the questions application forms most often ask, each with a prepared answer, in the private folder (§14.2).
-- A Claude skill, `apply-helper`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
+- A Claude skill, `wingman`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
 - A small collector script that gathers the first set of questions from application forms, once per source (§14.4). It has no source adapter yet.
 - A command, `job-digest answer`, that matches pasted questions to the answers file with plain text matching and no model (§14.5). The skill is an optional extra; the command does not need it.
 
@@ -571,6 +571,7 @@ Not in v1: filling forms, logging in, submitting, fetching a page during an appl
 | 2 | Tailored cover notes and "why us" answers per job | Job text from the digest or review export; `narrative` answers as a base |
 | 3 | Tracking applications | A command and a table keyed by `(user_id, profile_id, job_id)`, with a migration |
 | 4 | Choosing which jobs to apply to | The existing score and the `verdict` column of `export-review` |
+| 5 | Filling forms in the owner's browser; the owner reviews and submits | Its own design added here first, a terms check per host (§14.4), and the rules in §14.6 and §14.7 |
 
 Nothing is ever submitted without the owner's review.
 
@@ -624,3 +625,72 @@ Terms findings per source are recorded here when each adapter is added.
 
 - **Himalayas (2026-12-22):** denied. Its terms forbid automated tools and its robots.txt disallows `/apply`.
 - **We Work Remotely (2026-12-22):** no collector adapter. Its robots.txt allows job pages but disallows `/job-seekers/account/`. The "Apply now" button on a listing leads to `/job-seekers/account/register`, an account sign-up page on that disallowed path, and the collector never logs in. No application form is reachable. A keyword scan of the terms page for scraping, crawling and automation found no prohibition, but the page was not read in full.
+
+### 14.6 Form filling (step 5; not built, rules fixed now)
+
+Filling is a later increment. It needs its own design added to this section first. Which sites it covers is decided then; no site, LinkedIn included, is committed to here. The rules below hold for any design.
+
+**Where and how it runs**
+- Each host passes the ARCHITECTURE §3.3 terms check and the robots.txt check (§14.4) first. Terms that forbid automation mean no filling on that host.
+- On the owner's machine, in a headed browser, one tab, one job at a time. Never in GitHub Actions.
+- The owner logs in by hand. Wingman never handles a password, a code or a session token.
+- Filling dependencies (Playwright and the like) sit in an optional dependency group, so the digest install and CI do not pull them.
+
+**Submit**
+- Wingman never clicks submit. It stops at the final screen; the owner reviews and submits.
+- The terminal then records one of `applied`, `skipped`, `pause` or `quit`, and nothing else.
+
+**Blockers (stop and alert)**
+- Triggers: a CAPTCHA; a login wall; a 2FA or "unusual activity" page; an unexpected modal, redirect or second tab; a required field with no answer.
+- Wingman stops, alerts the owner in the terminal, leaves the page as it is, and waits.
+- It never solves, bypasses or retries around a blocker. It continues only when the owner says so.
+
+**Answers**
+- **Needs your decision.** Questions about legal consent, EEO or demographic data, background checks and similar are never answered from the file and never typed.
+  - This applies from v1, to `job-digest answer` and the skill too.
+  - Such a question is never `MATCH`. It is shown as `UNSURE` with the note "needs your decision".
+  - The word list is a constant in the code, like the `choice` guard in §14.5.
+- **Trust.** An answer may carry an optional `trust` of `high`, `medium` or `low`.
+  - Only `high` may be typed without asking.
+  - `medium`, `low` and a missing `trust` ask first.
+- **Dry run first.** The default run reads the form, matches and writes a report, and types nothing. Typing needs an explicit `--live`.
+- **Unknown questions.** Wingman pauses on each one. The owner answers in the browser and presses ENTER in the terminal. The question goes to `unmatched.yaml`.
+
+**Limits and evidence**
+- A daily cap on filled applications, set in config.
+- Screenshots on error, DOM dumps and match traces (top three candidates, their scores, and the gap between the first two) are written only under `private/`, with a retention period.
+- Logs carry counts only (AGENTS rule 7).
+
+**Out of scope, always**
+- Solving CAPTCHAs.
+- Hiding browser automation flags or spoofing a fingerprint.
+- Attaching to the owner's everyday browser profile.
+
+### 14.7 Humanizer module (step 5)
+
+A separate module, `job_digest.wingman.humanizer`, so it can later move out of Wingman unchanged.
+
+- It is a pure timing policy. It imports no Playwright and nothing from the rest of `job_digest`; a test checks the import boundary. The caller applies the timings.
+- It decides: delay per keystroke, characters per burst, thinking pauses, an occasional typo that is backspaced and retyped, delay between fields, and delay between jobs.
+- It is seedable. Named profiles `careful`, `normal` and `fast` are versioned (for example `normal@v1`). The profile version and seed are stored with each job's private record, so a run can be replayed.
+- Starting values, to be tuned by use: keystroke delay log-normal with a median near 110 ms; bursts of 3 to 10 characters; thinking pauses on about 5% of bursts; typos on 1 to 2% of characters; 0.5 to 1.0 s between fields.
+- Its purpose is pacing and a typing rhythm the owner can follow while reviewing. It does not replace the terms check, the robots.txt check, blocker handling or the owner's submit (§14.6), and it is not used to hide automation. The 2 to 5 second request jitter in §14.4 is separate and stays in the collector.
+
+### 14.8 Deferred and rejected
+
+**Deferred (each needs a spec section first)**
+- **Embedding matching.** Only if `unmatched.yaml` shows real misses of the plain-text matcher. It would sit behind an optional dependency group, use a small local model (never SentenceTransformers, because of its size), and have thresholds tuned on a labelled set of the owner's questions.
+- **Dashboard.** A local Streamlit dashboard for editing answers, triaging `unmatched.yaml` and viewing runs. Until then answers are edited in the YAML file.
+- **Persistent login profile** for the fill stage.
+- **Which sites to fill first**, including LinkedIn Easy Apply (§14.6).
+- **Tailored text, tracking, job choice** (steps 2 to 4 in §14.1).
+- **Comment-safe YAML writes** (`ruamel.yaml`), only if Wingman starts editing the answers file.
+
+**Rejected**
+- A GitHub repository as storage for answers, logs or screenshots (AGENTS rule 5).
+- Cloud-hosted or headless browsers.
+- Queue and state files for applications; step 3 uses the database.
+- Mouse-path "stealth", automation-flag hiding and attaching to the real browser profile (§14.6).
+- A command named `submit`; the owner submits in the browser.
+
+**Repository.** Wingman stays in this repository for now. It is a subpackage with optional dependency groups, the answers file is plain YAML, and the humanizer has an import boundary (§14.7), so a split is cheap. A split is considered only if site-specific filling or a larger humanizer is built.

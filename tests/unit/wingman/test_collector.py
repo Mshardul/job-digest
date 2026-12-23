@@ -7,10 +7,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from job_digest.apply_helper import collector
-from job_digest.apply_helper.collector import collect_questions
-from job_digest.apply_helper.guards import GuardError
-from job_digest.apply_helper.questions import CollectedQuestion
+from job_digest.wingman import collector
+from job_digest.wingman.collector import collect_questions
+from job_digest.wingman.guards import GuardError
+from job_digest.wingman.questions import CollectedQuestion
 
 ALLOWED = frozenset({"forms.example.com"})
 URL = "https://forms.example.com/jobs/1"

@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from job_digest.apply_helper.guards import (
+from job_digest.wingman.guards import (
     GuardError,
     check_final_url,
     check_robots,

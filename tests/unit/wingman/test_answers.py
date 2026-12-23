@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from job_digest.apply_helper.answers import AnswersError, load_answers
+from job_digest.wingman.answers import AnswersError, load_answers
 
 EXAMPLE = (
     Path(__file__).resolve().parents[3] / "private.example" / "answers.example.yaml"

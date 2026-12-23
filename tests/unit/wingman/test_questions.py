@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from job_digest.apply_helper.questions import CollectedQuestion, write_questions
+from job_digest.wingman.questions import CollectedQuestion, write_questions
 
 
 def _q(

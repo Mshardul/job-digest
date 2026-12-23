@@ -6,7 +6,7 @@ All diagrams are Mermaid, so GitHub renders them. They are neutral: no real prof
 
 **Legend.** Solid boxes and arrows are built. Dashed boxes and arrows are planned or not built yet. Status as of 2026-12-22; the table in §9 lists what is built.
 
-Contents: [1 System context](#1-system-context) · [2 Daily run](#2-daily-run) · [3 Fetch and fan-out](#3-fetch-and-fan-out) · [4 Per-profile evaluation](#4-per-profile-evaluation) · [5 Data model](#5-data-model) · [6 Where you act](#6-where-you-act) · [7 Privacy boundary](#7-privacy-boundary) · [8 Apply helper](#8-apply-helper) · [9 What is built](#9-what-is-built)
+Contents: [1 System context](#1-system-context) · [2 Daily run](#2-daily-run) · [3 Fetch and fan-out](#3-fetch-and-fan-out) · [4 Per-profile evaluation](#4-per-profile-evaluation) · [5 Data model](#5-data-model) · [6 Where you act](#6-where-you-act) · [7 Privacy boundary](#7-privacy-boundary) · [8 Wingman](#8-wingman) · [9 What is built](#9-what-is-built)
 
 ---
 
@@ -228,7 +228,7 @@ flowchart TD
 
     s3 --> t1
     t3 -->|"enable profiles one at a time"| d1
-    d2 -.->|"apply-helper skill<br/>matches your prepared answers"| d3
+    d2 -.->|"wingman skill<br/>matches your prepared answers"| d3
 
     classDef planned stroke-dasharray: 5 5,color:#666
 ```
@@ -264,9 +264,9 @@ flowchart LR
     actions --> guard2 --> logs
 ```
 
-## 8. Apply helper
+## 8. Wingman
 
-Step 1 of the helper (SPEC §14). It is separate from the daily run: it never runs in Actions and never touches the database. Later steps are dashed.
+Step 1 of Wingman (SPEC §14). It is separate from the daily run: it never runs in Actions and never touches the database. Later steps are dashed.
 
 ```mermaid
 flowchart TD
@@ -276,7 +276,7 @@ flowchart TD
     cmd -->|"UNSURE or NO MATCH"| unm[("private/unmatched.yaml<br/>wording only")]
     unm -->|"owner answers by hand,<br/>later adds to the handbook"| answers
     out --> submit(["Owner submits"])
-    form -.->|"optional: paste or screenshot"| skill["apply-helper skill<br/>matches by meaning, uses Claude"]
+    form -.->|"optional: paste or screenshot"| skill["wingman skill<br/>matches by meaning, uses Claude"]
     answers <-.-> skill
     skill -.-> out
 
@@ -286,6 +286,7 @@ flowchart TD
     end
     qs -->|"owner writes answers"| answers
 
+    skill -.-> fill["Later: Wingman fills the form,<br/>stops at blockers, owner submits"]:::planned
     skill -.-> s2["Step 2: tailored text per job"]:::planned
     skill -.-> s3["Step 3: track applications"]:::planned
     skill -.-> s4["Step 4: choose which jobs to apply to"]:::planned
@@ -305,6 +306,6 @@ The collector has no source adapter yet, so its allowlist is empty and it refuse
 | Storage | five tables on SQLite and Postgres, Alembic migrations | retention (strip old descriptions), closed-job detection |
 | Delivery | SMTP, compact email per profile | operator alerts, Resend, Outlook |
 | Workflows | `ci.yml`, `digest.yml` | `keepalive.yml`, `codeql.yml` |
-| Apply helper | answers model and example file, `job-digest answer` matcher, optional skill, collector driver and guards | first source adapter, steps 2 to 4 |
+| Wingman | answers model and example file, `job-digest answer` matcher, optional skill, collector driver and guards | first source adapter, steps 2 to 4, form filling and its humanizer module |
 
 Update this table and the dashed parts of the diagrams when a planned item lands.

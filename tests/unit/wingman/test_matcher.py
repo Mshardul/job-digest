@@ -4,8 +4,8 @@ from pathlib import Path
 
 import yaml
 
-from job_digest.apply_helper.answers import AnswersFile
-from job_digest.apply_helper.matcher import (
+from job_digest.wingman.answers import AnswersFile
+from job_digest.wingman.matcher import (
     match_question,
     normalize_tokens,
     record_unmatched,

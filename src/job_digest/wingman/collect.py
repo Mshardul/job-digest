@@ -1,4 +1,4 @@
-"""Entry point: ``uv run --group collect python -m job_digest.apply_helper.collect``."""
+"""Entry point: ``uv run --group collect python -m job_digest.wingman.collect``."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ import sys
 import time
 from pathlib import Path
 
-from job_digest.apply_helper.collector import (
+from job_digest.wingman.collector import (
     collect_questions,
     default_fetch_robots,
     playwright_fetch,
 )
-from job_digest.apply_helper.guards import GuardError
+from job_digest.wingman.guards import GuardError
 
 PRIVATE_QUESTIONS_DIR = Path("private") / "questions"
 

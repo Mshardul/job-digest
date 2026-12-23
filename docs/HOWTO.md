@@ -7,7 +7,7 @@ Practical, task-oriented steps for running and maintaining your own Job Digest. 
 2. [Repository security setup (GitHub settings)](#repository-security-setup-github-settings)
 3. [Daily digest workflow](#daily-digest-workflow)
 4. [Tune a profile](#4-tune-a-profile)
-5. [Use the apply helper](#5-use-the-apply-helper)
+5. [Use Wingman](#5-use-wingman)
 6. [Stay up to date](#6-stay-up-to-date)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Planned sections](#planned-sections)
@@ -247,9 +247,9 @@ Signs to look for: many jobs excluded as `role` means your tiers are too narrow;
 
 ---
 
-## 5. Use the apply helper
+## 5. Use Wingman
 
-The apply helper answers application-form questions from your own handbook of prepared answers (SPEC §14). It runs on your machine, never in Actions, and the main command uses no AI and no network.
+Wingman answers application-form questions from your own handbook of prepared answers (SPEC §14). It runs on your machine, never in Actions, and the main command uses no AI and no network.
 
 1. `mkdir -p private && cp private.example/answers.example.yaml private/answers.yaml`.
 2. Replace every sample answer with your own. The folder `private/` is git ignored and blocked by the pre-commit hook. In the YAML, put quotes around any wording that contains a `?` inside `[...]`, for example `variants: ["When can you start?"]`.
@@ -269,11 +269,11 @@ The apply helper answers application-form questions from your own handbook of pr
    | `NO MATCH` | Nothing close |
 
 4. Answer the `UNSURE` and `NO MATCH` questions by hand. Each one is also saved, wording only, in `private/unmatched.yaml`. When you have time, add them (and their answers) to `private/answers.yaml`, and the same questions will match next time. Delete `unmatched.yaml` entries as you go.
-5. You fill the form and submit it yourself. The helper never does.
+5. You fill the form and submit it yourself. Wingman never does.
 
-Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds and the list of yes/no-flipping words are constants in `src/job_digest/apply_helper/matcher.py`; tune them once you have seen real forms.
+Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds and the list of yes/no-flipping words are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
 
-**Optional: the Claude skill.** `apply-helper` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/apply_helper/` has no source adapter yet, so it refuses every site.
+**Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` has no source adapter yet, so it refuses every site.
 
 ---
 

@@ -1,9 +1,9 @@
 ---
-name: apply-helper
+name: wingman
 description: Use when the owner wants help answering a job application form. Matches the form's questions to prepared answers in private/answers.yaml. Never fills or submits a form.
 ---
 
-# Apply helper
+# Wingman
 
 Reads only `private/answers.yaml` (format: docs/SPEC.md §14.3). Never reads `.env`, `profile.yaml` or the database. Does nothing in CI.
 

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from job_digest.apply_helper.guards import (
+from job_digest.wingman.guards import (
     ALLOWED_HOSTS,
     GuardError,
     check_final_url,
@@ -25,7 +25,7 @@ from job_digest.apply_helper.guards import (
     jitter_seconds,
     refuse_in_actions,
 )
-from job_digest.apply_helper.questions import CollectedQuestion, write_questions
+from job_digest.wingman.questions import CollectedQuestion, write_questions
 
 logger = logging.getLogger(__name__)
 

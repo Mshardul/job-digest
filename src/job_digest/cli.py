@@ -16,8 +16,6 @@ import job_digest.notifiers as notifiers
 import job_digest.renderers as renderers
 import job_digest.sources as sources
 import job_digest.storage as storage_pkg
-from job_digest.apply_helper.answers import AnswersError, load_answers
-from job_digest.apply_helper.matcher import match_question, record_unmatched
 from job_digest.config.env import (
     MissingRequiredEnvVarsError,
     collect_required_env,
@@ -32,6 +30,8 @@ from job_digest.report import format_explain, format_funnel, format_job_header
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
+from job_digest.wingman.answers import AnswersError, load_answers
+from job_digest.wingman.matcher import match_question, record_unmatched
 
 DEFAULT_ANSWERS_PATH = Path("private") / "answers.yaml"
 OUTCOMES = ("match", "unsure", "no_match")

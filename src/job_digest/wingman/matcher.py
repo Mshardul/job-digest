@@ -13,7 +13,7 @@ from typing import Literal
 
 import yaml
 
-from job_digest.apply_helper.answers import AnswerEntry, AnswersFile
+from job_digest.wingman.answers import AnswerEntry, AnswersFile
 
 MATCH_THRESHOLD = 0.8
 UNSURE_THRESHOLD = 0.5

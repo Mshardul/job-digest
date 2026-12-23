@@ -1,6 +1,6 @@
 # Example answers bank with neutral sample values.
 # Copy to private/answers.yaml (git-ignored) and replace every answer with your own.
-# The apply-helper skill reads private/answers.yaml; see docs/SPEC.md §14.
+# The wingman skill reads private/answers.yaml; see docs/SPEC.md §14.
 
 entries:
   - id: notice-period
