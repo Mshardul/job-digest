@@ -38,6 +38,11 @@ dev = [
 collect = [
   "playwright>=1.45",
 ]
+# Only for Wingman's form filler. Install with
+# `uv sync --group fill`; CI and the daily digest do not need it.
+fill = [
+  "playwright>=1.45",
+]
 
 [project.scripts]
 job-digest = "job_digest.cli:main"

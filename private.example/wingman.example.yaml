@@ -1,0 +1,8 @@
+# Example Wingman settings with neutral defaults.
+# Copy to private/wingman.yaml (git-ignored).
+
+# The digest profile whose answers and user are used (required).
+profile: example-profile
+
+# Typing pace: careful, normal or fast.
+humanizer: normal

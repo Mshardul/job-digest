@@ -36,6 +36,7 @@ def ensure_schema(database_url: str | None = None) -> None:
     try:
         alembic_cfg = Config(str(alembic_ini_path()))
         alembic_cfg.set_main_option("sqlalchemy.url", database_url)
+        alembic_cfg.attributes["database_url"] = database_url
         logger.info("applying migrations")
         command.upgrade(alembic_cfg, "head")
         logger.info("migrations applied")

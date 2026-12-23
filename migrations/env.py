@@ -21,7 +21,8 @@ if config.config_file_name is not None and not logging.getLogger().handlers:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
     logging.getLogger().setLevel(logging.INFO)
 
-database_url = os.getenv("DATABASE_URL")
+# A URL passed in by ensure_schema wins, so a separate database key is honoured.
+database_url = config.attributes.get("database_url") or os.getenv("DATABASE_URL")
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url)
 

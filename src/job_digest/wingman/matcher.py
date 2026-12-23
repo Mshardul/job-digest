@@ -41,6 +41,19 @@ class MatchResult:
     answer: str | None
 
 
+@dataclass(frozen=True)
+class Candidate:
+    entry_id: str
+    wording: str
+    score: float
+
+
+@dataclass(frozen=True)
+class Trace:
+    candidates: tuple[Candidate, ...]
+    gap: float
+
+
 def normalize_tokens(text: str) -> frozenset[str]:
     words = re.findall(r"[a-z0-9]+", text.lower())
     return frozenset(word for word in words if word not in STOP_WORDS)
@@ -67,11 +80,32 @@ def _best_wording(tokens: frozenset[str], entry: AnswerEntry) -> tuple[float, st
     return best
 
 
+def _score_entries(
+    question: str, answers: AnswersFile
+) -> list[tuple[tuple[float, str], AnswerEntry]]:
+    tokens = normalize_tokens(question)
+    return [(_best_wording(tokens, entry), entry) for entry in answers.entries]
+
+
+def top_candidates(question: str, answers: AnswersFile, n: int = 3) -> Trace:
+    if n <= 0:
+        return Trace(candidates=(), gap=0.0)
+    scored = _score_entries(question, answers)
+    if not scored:
+        return Trace(candidates=(), gap=0.0)
+    scored.sort(key=lambda pair: pair[0][0], reverse=True)
+    picked = tuple(
+        Candidate(entry_id=entry.id, wording=wording, score=score)
+        for (score, wording), entry in scored[:n]
+    )
+    gap = picked[0].score - picked[1].score if len(picked) >= 2 else picked[0].score
+    return Trace(candidates=picked, gap=gap)
+
+
 def match_question(
     question: str, answers: AnswersFile, profile: str | None = None
 ) -> MatchResult:
-    tokens = normalize_tokens(question)
-    scored = [(_best_wording(tokens, entry), entry) for entry in answers.entries]
+    scored = _score_entries(question, answers)
     if not scored:
         return MatchResult(question, "no_match", 0.0, None, None, None)
     (score, wording), entry = max(scored, key=lambda pair: pair[0][0])

@@ -89,6 +89,7 @@ def test_postgres_upgrade_head() -> None:
     assert "sent_history" in tables
     assert "runs" in tables
     assert "profile_job_matches" in tables
+    assert "fill_attempts" in tables
     for table in ("job_evaluations", "sent_history"):
         columns = {column["name"] for column in inspector.get_columns(table)}
         assert "profile_id" in columns

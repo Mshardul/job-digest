@@ -23,7 +23,7 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
    - **Much later:** closed-job detection (SPEC §5.5), after a trial shows which sources return a complete feed.
 3. **Jobicy and RemoteOK** (SPEC §4), once the merge covers them, so one job does not arrive twice. Trial each source first; record the findings in SPEC §4.1.
 4. **Wingman.** Detailed steps are in [the Wingman plan](superpowers/plans/2026-12-23-wingman.md).
-   - Write the fill design into WINGMAN §6 before any filling code.
+   - Build the fill code from the fill plan, [2026-12-24-wingman-fill.md](superpowers/plans/2026-12-24-wingman-fill.md).
    - First collector adapter: wait until there are real forms and a host passes the terms check.
 5. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
 
@@ -40,7 +40,6 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 
 - RemoteOK: does a multi-tag filter (`python,golang`) mean AND or OR?
 - Which sources return a complete feed (`complete_feed`)?
-- Wingman: which hosts to fill first; the retention period for screenshots and traces under `private/`; the daily cap and where it is set.
 
 ## Later (after v1)
 

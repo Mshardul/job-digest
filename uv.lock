@@ -301,6 +301,9 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
+fill = [
+    { name = "playwright" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -328,6 +331,7 @@ dev = [
     { name = "ruff", specifier = ">=0.6" },
     { name = "types-pyyaml", specifier = ">=6" },
 ]
+fill = [{ name = "playwright", specifier = ">=1.45" }]
 
 [[package]]
 name = "librt"

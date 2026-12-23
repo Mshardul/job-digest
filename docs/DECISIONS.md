@@ -86,3 +86,23 @@ Small feeds have quiet days, so three runs avoids false alarms. A setting lets a
 ## 2026-12-23 — No choice flip-word guard; owner checks answers
 
 The owner checks every yes/no answer before submitting and stores look-alike questions separately, so the word-list check adds false doubts without adding safety.
+
+## 2026-12-24 — Fill core is host-independent; hosts are adapters
+
+Hosts differ in terms and markup. Keeping site knowledge in adapters lets each host be added or refused after its own terms check, without touching the core.
+
+## 2026-12-24 — Fill login lasts one run, never saved
+
+Keeping the login in memory avoids repeat logins across jobs, while saving nothing to disk means no session token is ever stored.
+
+## 2026-12-24 — The cap flag may only lower the limit
+
+The config file is the one authority on daily volume. A flag that could raise it would let a typo silently send more applications than the owner chose.
+
+## 2026-12-24 — No daily cap on filling
+
+The owner reviews and submits every form, and counts per host and company show volume. A fixed limit adds a setting without adding safety.
+
+## 2026-12-24 — Fill attempts are recorded in the database
+
+Per-host and per-company statistics are plain SQL on stored attempts. Fill uses its own WINGMAN_DATABASE_URL, equal to DATABASE_URL today, so the databases can split later.

@@ -9,6 +9,7 @@ from job_digest.wingman.matcher import (
     match_question,
     normalize_tokens,
     record_unmatched,
+    top_candidates,
 )
 
 
@@ -169,3 +170,63 @@ def test_record_unmatched_skips_matches_dedupes_and_never_stores_answers(
     ]
     assert data["unmatched"][0]["closest"] == "notice-period"
     assert data["unmatched"][1]["closest"] is None
+
+
+def test_top_candidates_returns_three_in_order_and_gap() -> None:
+    entries = (
+        {
+            "id": "exact",
+            "question": "What is your notice period?",
+            "kind": "fact",
+            "answer": "30 days.",
+        },
+        {
+            "id": "partial",
+            "question": "Notice period details",
+            "kind": "fact",
+            "answer": "30 days.",
+        },
+        {
+            "id": "weak",
+            "question": "Notice email preference",
+            "kind": "fact",
+            "answer": "Email.",
+        },
+        {
+            "id": "unrelated",
+            "question": "Describe a time you led a team",
+            "kind": "narrative",
+            "answer": "Led a team.",
+        },
+    )
+    bank = _bank(*entries)
+    question = "What is your notice period?"
+    trace = top_candidates(question, bank)
+    assert len(trace.candidates) == 3
+    assert [c.entry_id for c in trace.candidates] == ["exact", "partial", "weak"]
+    assert trace.candidates[0].score >= trace.candidates[1].score
+    assert trace.candidates[1].score >= trace.candidates[2].score
+    assert trace.gap == trace.candidates[0].score - trace.candidates[1].score
+    best = match_question(question, bank)
+    assert trace.candidates[0].score == best.score
+    assert trace.candidates[0].wording == best.matched_wording
+
+
+def test_top_candidates_with_fewer_than_three_and_single_entry() -> None:
+    two = _bank(NOTICE, SPONSOR)
+    trace_two = top_candidates("What is your notice period?", two)
+    assert len(trace_two.candidates) == 2
+    assert (
+        trace_two.gap == trace_two.candidates[0].score - trace_two.candidates[1].score
+    )
+
+    one = _bank(NOTICE)
+    trace_one = top_candidates("What is your notice period?", one)
+    assert len(trace_one.candidates) == 1
+    assert trace_one.gap == trace_one.candidates[0].score
+
+
+def test_top_candidates_empty_bank_gives_no_candidates_and_zero_gap() -> None:
+    trace = top_candidates("Anything", _bank())
+    assert trace.candidates == ()
+    assert trace.gap == 0.0

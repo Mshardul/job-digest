@@ -7,6 +7,8 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     DateTime,
     Index,
     Integer,
@@ -127,6 +129,36 @@ class RunTable(Base):
     funnel: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     status_counts: Mapped[dict[str, Any]] = mapped_column(
         JSON, default=dict, nullable=False
+    )
+
+
+class FillAttemptTable(Base):
+    """One Wingman fill run of one job; holds counts and keys, never form text."""
+
+    __tablename__ = "fill_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    profile_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    job_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    run_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    host: Mapped[str] = mapped_column(Text, nullable=False)
+    live: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    humanizer: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    seed: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fields_match: Mapped[int] = mapped_column(Integer, nullable=False)
+    fields_unsure: Mapped[int] = mapped_column(Integer, nullable=False)
+    fields_no_match: Mapped[int] = mapped_column(Integer, nullable=False)
+    blockers: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
+    __table_args__ = (
+        Index("ix_fill_attempts_job", "user_id", "profile_id", "job_id"),
+        Index("ix_fill_attempts_host", "host"),
     )
 
 

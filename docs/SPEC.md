@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 note: Source of truth. Every decision goes through this file first.
 ---
 
@@ -443,6 +443,7 @@ Source-provided strings whose length is not under our control are stored as text
 | `profile_job_matches` | Per `user_id` + `profile_id` + job: last seen by that profile's search, `profile_version`, job fingerprint, `evaluated_at` |
 | `job_evaluations` | Per `user_id` + `profile_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
 | `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
+| `fill_attempts` | One row per job per Wingman fill run (WINGMAN §6); written only by `job-digest fill` |
 | `runs` | One row per run: start/end time, outcome, per-source fetch stats (counts, HTTP status, duration), the funnel (§10.5), counts per status |
 
 `profile_job_matches`, `job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. `source_job_id` is stored as text because some sources, including Himalayas, use a full listing URL as the id.
@@ -507,6 +508,8 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
 | `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
 | `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (WINGMAN §5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
+| `job-digest fill JOB [JOB ...] [--live] [--answers PATH]` | Fills the application form of each stored job in one browser session; dry run unless `--live`. Never submits (WINGMAN §6). Local only: refuses to run inside GitHub Actions |
+| `job-digest fill-stats` | Prints fill attempts and outcomes per host and per company (WINGMAN §6). Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
 | `make fetch` | Fetch Himalayas and store the pages |
