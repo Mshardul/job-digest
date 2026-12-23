@@ -70,6 +70,10 @@ class Storage(Protocol):
 
     def get_job(self, source: str, source_job_id: str) -> Job | None: ...
 
+    def find_job(self, ref: str) -> Job | None:
+        """A stored job by numeric id, or by exact source or apply URL."""
+        ...
+
     def known_source_job_ids(self, source: str) -> set[str]: ...
 
     def get_jobs_for_evaluation(

@@ -175,3 +175,79 @@ def test_vendor_alias_scope_title_tags() -> None:
         skill.name != "LLM" for skill in score_job(description_only, profile).skills
     )
     assert any(skill.name == "LLM" for skill in score_job(in_title, profile).skills)
+
+
+def test_completeness_region_and_pay() -> None:
+    profile = make_profile()
+    full = score_job(make_job(), profile)
+    assert full.breakdown["completeness"] == 20
+    assert full.score == full.fit + 20
+    unknown = score_job(
+        make_job(regions=[], pay_min=None, pay_max=None, pay_raw=None), profile
+    )
+    assert unknown.breakdown["completeness"] == 0
+    assert unknown.score == unknown.fit
+
+
+def test_completeness_parts_are_separate() -> None:
+    profile = make_profile()
+    region_only = score_job(make_job(pay_min=None, pay_max=None, pay_raw=None), profile)
+    pay_only = score_job(make_job(regions=[]), profile)
+    assert region_only.breakdown["region_known"] == 10
+    assert region_only.breakdown["pay_listed"] == 0
+    assert pay_only.breakdown["region_known"] == 0
+    assert pay_only.breakdown["pay_listed"] == 10
+
+
+def test_region_outside_profile_gets_no_region_points() -> None:
+    profile = make_profile()
+    job = make_job(regions=["United States"])
+    assert score_job(job, profile).breakdown["region_known"] == 0
+
+
+def test_pay_text_alone_counts_as_listed() -> None:
+    profile = make_profile()
+    job = make_job(pay_min=None, pay_max=None, pay_raw="Competitive")
+    assert score_job(job, profile).breakdown["pay_listed"] == 10
+
+
+def test_completeness_never_changes_fit() -> None:
+    profile = make_profile()
+    full = score_job(make_job(), profile)
+    bare = score_job(
+        make_job(regions=[], pay_min=None, pay_max=None, pay_raw=None), profile
+    )
+    assert full.fit == bare.fit
+
+
+def test_language_penalty_lowers_fit() -> None:
+    profile = make_profile(primary_languages=["Python"])
+    clean = score_job(make_job(tags=["Python"], description="Python."), profile)
+    other = score_job(make_job(tags=[], description="Java and Kotlin."), profile)
+    assert clean.breakdown["language_penalty"] == 0
+    assert other.breakdown["language_penalty"] == 20
+    assert other.fit == max(0, other.role_points + other.breakdown["skills_fit"] - 20)
+
+
+def test_language_penalty_uses_profile_points_and_floors_at_zero() -> None:
+    from job_digest.config.profile import Scoring
+
+    profile = make_profile(
+        primary_languages=["Python"],
+        scoring=Scoring(language_penalty=50),
+    )
+    job = make_job(
+        title="Product Designer",
+        title_normalized="product designer",
+        tags=[],
+        description="Java.",
+    )
+    result = score_job(job, profile)
+    assert result.breakdown["language_penalty"] == 50
+    assert result.fit == 0
+
+
+def test_breakdown_total_matches_score() -> None:
+    result = score_job(make_job(), make_profile())
+    assert result.breakdown["total"] == result.score
+    assert result.breakdown["fit"] == result.fit

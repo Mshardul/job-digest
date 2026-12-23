@@ -304,4 +304,4 @@ Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fo
 ## Planned sections
 
 - Add a source, notifier or renderer (today: ARCHITECTURE §3.2 and §3.3).
-- Read a stored score breakdown with `explain` and `funnel` once those commands exist.
+- Read a stored score breakdown with `uv run job-digest explain <job id or URL>`, and recent run counts with `uv run job-digest funnel`. Both are local only.

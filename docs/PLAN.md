@@ -16,12 +16,12 @@ Job Digest is built by an AI coding agent working from [SPEC.md](SPEC.md) and [A
 | Source | Himalayas only. Each profile searches with the common queries plus its role titles and two skill-role queries (SPEC §4.0). Distinct queries are fetched once per run. A query that fails after retries marks the fetch incomplete |
 | Storage | SQLAlchemy; SQLite locally, Neon Postgres in production; jobs, evaluations, sent history, runs. Evaluations and sent history keyed by `(user_id, profile_id, job_id)`. Jobs are stored in page batches; a bad row is skipped and reported, and pages already written survive a later crash |
 | Gates | region eligible (structured field first, then keywords; unknown is kept), title matches a role tier, excluded title roles, levels and languages, age ≤ 30 days, never sent to this profile before. Himalayas listings are treated as remote |
-| Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness and the language penalty deferred (`score` equals `fit`) |
+| Score | role fit (up to 40) and skills fit (up to 40) with the location factor and saturation; `min_fit` taken from the merged profile. Completeness (region known, pay listed) and the other-language penalty are in; `min_fit` checks `fit`, ranking uses `score` |
 | Selection | top 10 by score, newest first on ties, recent bucket first, independently per profile |
 | Email | one compact list per enabled profile over Gmail SMTP, subject tagged with the profile name; thin-day and empty-day notes; all to `NOTIFY_TO` |
 | Deploy | `digest.yml` with a daily cron and manual dispatch; secrets from the HOWTO checklist; CI and the digest install from `uv.lock` |
 
-**Deferred** (stays in scope for v1): the other three sources, cross-source dedupe, closed-job detection, the remote gate (needed once non-Himalayas sources land), the completeness component and the other-language penalty, score-breakdown commands (`explain`, `funnel`), operator alerts, retention, keepalive, remaining email template polish, flagging jobs that appear under several profiles.
+**Deferred** (stays in scope for v1): the other three sources, cross-source dedupe, closed-job detection, the remote gate (needed once non-Himalayas sources land), operator alerts, retention, keepalive, remaining email template polish, flagging jobs that appear under several profiles.
 
 **Increments** (each one runs, passes the checks in AGENTS.md, and is reviewed by you before it is committed):
 
@@ -118,7 +118,7 @@ After milestone 2, milestone 3 can run alongside 4 and 5. After milestone 8, Job
 **Build**
 - Scoring from SPEC §7: role fit, skills fit with saturation and location factors, completeness, language penalty.
 - Skill-matching rules from SPEC §7.3 and the fixture set of known false and true positives.
-- Score breakdown, region source and run funnel stored (SPEC §7.6, §10.5); `explain` and `funnel` commands (local only).
+- Score breakdown, region source and run funnel stored (SPEC §7.6, §10.5); `explain` and `funnel` commands (local only; built, 2026-12-23).
 - Selection from SPEC §8: recent bucket, fallback to older jobs, `min_fit`, tie-break, top 10, no repeats, independently per profile.
 - `profile_id` and `profile_version` recorded with every score.
 - `job-digest dry-run` printing each profile's would-be email with scores (local only).

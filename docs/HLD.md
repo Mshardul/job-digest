@@ -139,7 +139,7 @@ flowchart TD
     classDef planned stroke-dasharray: 5 5,color:#666
 ```
 
-Completeness points and the other-language penalty are specified (SPEC §7) but deferred, so `score` equals `fit` for now. The remote gate waits until a source can return non-remote jobs; the closed gate waits for `complete_feed` sources.
+`fit` (role, skills, minus the other-language penalty) decides whether a job qualifies; `score` is `fit` plus completeness and ranks the qualifying jobs (SPEC §7). The remote gate waits until a source can return non-remote jobs; the closed gate waits for `complete_feed` sources.
 
 ## 5. Data model
 
@@ -301,7 +301,7 @@ The collector has no source adapter yet, so its allowlist is empty and it refuse
 |---|---|---|
 | Sources | Himalayas, We Work Remotely | Jobicy, RemoteOK |
 | Gates | region, role, excluded role, level and title language, too old, already sent | remote, closed |
-| Scoring | role fit, skills fit | completeness, other-language penalty |
+| Scoring | role fit, skills fit, completeness, other-language penalty | |
 | Storage | five tables on SQLite and Postgres, Alembic migrations | retention (strip old descriptions), closed-job detection |
 | Delivery | SMTP, compact email per profile | operator alerts, Resend, Outlook |
 | Workflows | `ci.yml`, `digest.yml` | `keepalive.yml`, `codeql.yml` |

@@ -23,6 +23,7 @@ from tests.integration.storage_contract import (
     assert_batch_upsert_stores_every_job,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
+    assert_find_job_by_id_or_url,
     assert_job_round_trip,
     assert_mark_evaluated_does_not_insert_match,
     assert_profile_job_candidates_are_per_profile,
@@ -209,3 +210,7 @@ def test_batch_match_and_evaluation_reads(
 
 def test_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_sent_job_keys_per_profile(store, sample_job)
+
+
+def test_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_find_job_by_id_or_url(store, sample_job)

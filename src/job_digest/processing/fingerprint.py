@@ -8,7 +8,7 @@ import json
 from job_digest.models.job import Job
 
 # Raise when matching rules change, so stored jobs are scored again.
-MATCHING_VERSION = 2
+MATCHING_VERSION = 3
 
 
 def job_fingerprint(job: Job) -> str:

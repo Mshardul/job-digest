@@ -8,7 +8,9 @@ from typing import Any, Literal
 
 from job_digest.config.profile import Profile, Skill
 from job_digest.models.job import Job
+from job_digest.processing.languages import language_penalty_applies
 from job_digest.processing.normalize import normalize_title
+from job_digest.processing.regions import is_region_eligible, resolve_regions
 from job_digest.processing.text import contains_term, find_term
 
 NICE_TO_HAVE = re.compile(r"nice to have|bonus|preferred", re.IGNORECASE)
@@ -112,6 +114,19 @@ def _role_fit(job: Job, profile: Profile) -> tuple[int, int | None]:
     return best_points, matched
 
 
+def _region_known(job: Job, profile: Profile) -> bool:
+    regions, _source = resolve_regions(job)
+    return bool(regions) and is_region_eligible(regions, profile.eligible_regions)
+
+
+def _pay_listed(job: Job) -> bool:
+    return (
+        job.pay_min is not None
+        or job.pay_max is not None
+        or bool(job.pay_raw and job.pay_raw.strip())
+    )
+
+
 def score_job(job: Job, profile: Profile) -> ScoreResult:
     role_points, matched_tier = _role_fit(job, profile)
     matches: list[SkillMatch] = []
@@ -126,7 +141,16 @@ def score_job(job: Job, profile: Profile) -> ScoreResult:
     saturation = profile.skills_saturation or 1.0
     skills_cap = profile.scoring.skills_fit
     skills_fit = int(skills_cap * min(1.0, matched_weight / saturation))
-    fit = max(0, min(80, role_points + skills_fit))
+    penalty = (
+        profile.scoring.language_penalty
+        if language_penalty_applies(job, profile.primary_languages)
+        else 0
+    )
+    fit = max(0, min(80, role_points + skills_fit - penalty))
+    region_points = profile.scoring.region_known if _region_known(job, profile) else 0
+    pay_points = profile.scoring.pay_listed if _pay_listed(job) else 0
+    completeness = region_points + pay_points
+    total = fit + completeness
     breakdown = {
         "role_points": role_points,
         "matched_tier": matched_tier,
@@ -135,16 +159,18 @@ def score_job(job: Job, profile: Profile) -> ScoreResult:
             for item in matches
         ],
         "skills_fit": skills_fit,
-        "completeness": 0,
-        "language_penalty": 0,
+        "region_known": region_points,
+        "pay_listed": pay_points,
+        "completeness": completeness,
+        "language_penalty": penalty,
         "fit": fit,
-        "total": fit,
+        "total": total,
     }
     return ScoreResult(
         role_points=role_points,
         matched_tier=matched_tier,
         skills=matches,
         fit=fit,
-        score=fit,
+        score=total,
         breakdown=breakdown,
     )

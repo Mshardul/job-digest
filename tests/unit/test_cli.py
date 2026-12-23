@@ -24,3 +24,14 @@ def test_missing_command_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert exc.value.code == 2
     assert "job-digest" in captured.out + captured.err
+
+
+@pytest.mark.parametrize("argv", [["explain", "1"], ["funnel"]])
+def test_inspection_commands_refuse_in_github_actions(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert main(argv) == 2
+    assert "refuses to run in GitHub Actions" in capsys.readouterr().err

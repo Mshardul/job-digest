@@ -297,7 +297,7 @@ total = fit + completeness                      (0–100)
 
 Each evaluation stores the `profile_id` and `profile_version` that produced it and the full breakdown (§7.6).
 
-In v0, completeness and the language penalty are deferred: they are recorded as 0 in the breakdown, and `score` equals `fit`.
+`score` is `total`. Selection ranks by `score` and filters by `fit`.
 
 ### 7.1 Role fit (up to 40)
 
@@ -337,12 +337,20 @@ No LLM is involved at send time, so keyword matching must be conservative and te
 
 ### 7.4 Completeness (up to 20)
 
-- **Region known (10):** the job's regions explicitly include one of the profile's eligible regions. Unknown regions (`–`) get 0.
-- **Pay listed (10):** any pay is listed. Amounts are never compared in v1.
+- **Region known (10):** the job's regions (structured field first, then the description, §6.2) are not empty and include one of the profile's eligible regions. A job whose regions are unknown (`–`) gets 0. A profile that accepts worldwide jobs also gets the points for a job listed as worldwide.
+- **Pay listed (10):** the job has a pay amount or pay text. Amounts are never compared in v1.
+
+The points are `scoring.region_known` and `scoring.pay_listed` in the profile.
 
 ### 7.5 Other-language penalty (−20)
 
-Applied to fit when the description requires another programming language and mentions none of the profile's `primary_languages`. "X or Y" style requirements that include a primary language get no penalty.
+Applied to fit when the job names a programming language that is not one of the profile's `primary_languages` and names none of the primary ones. The penalty is `scoring.language_penalty`.
+
+- **Where it looks:** the title, the tags and the description. A mention of a primary language anywhere means no penalty, so "Python or Go" gets none for a Python profile.
+- **Which languages:** a built-in list of well-known programming languages (`processing/languages.py`). A language outside the list is never penalised. Ambiguous names (`Go`, `Swift`, `Rust`, `Dart`) count only with this capitalisation, and bare `Go` only in the title or tags; `Golang` always counts.
+- **Language families:** JavaScript and TypeScript count as one family, so a TypeScript profile is not penalised for a JavaScript job.
+- **No primary languages:** a profile with an empty `primary_languages` list is never penalised.
+- A job that names no known language is never penalised.
 
 The split between gates and penalties is deliberate: an excluded language **in the title** is a gate (§6); a different language **required in the description** is a penalty.
 
@@ -456,6 +464,24 @@ Each run records whether fetching finished. A crash after some pages have been s
 - Job descriptions are stripped after about 90 days (configurable). All other fields are kept.
 - Old records stay queryable from the CLI.
 
+**Size benchmark** (measured 2026-12-23, Neon Postgres, 16 runs, Himalayas and WWR, profiles as then enabled). Run in the Neon SQL editor; it prints table names, row estimates and sizes only:
+
+```sql
+select relname, n_live_tup as approx_rows,
+       pg_size_pretty(pg_total_relation_size(relid)) as total_size
+from pg_stat_user_tables order by pg_total_relation_size(relid) desc;
+```
+
+| Table | Approx. rows | Size |
+|---|---|---|
+| `jobs` | 3,251 | 15 MB |
+| `job_evaluations` | 7,047 | 1,848 kB |
+| `profile_job_matches` | 5,530 | 1,616 kB |
+| `sent_history` | 136 | 56 kB |
+| `runs` | 16 | 32 kB |
+
+About 4.6 KB per job, mostly descriptions, and roughly 1 MB of growth per daily run. At that rate Neon's free 0.5 GB lasts about 16 months. Rerun the query to compare growth against this table before deciding the retention window.
+
 ### 10.4 Profile versioning
 
 Each profile carries its own `profile_version`. Every score stores the `profile_id` and the version that produced it, so a change in one profile's weights can be traced to its effect on results.
@@ -494,6 +520,8 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest run` | The full daily pipeline (§3) for every enabled profile: fetch, then send |
 | `job-digest dry-run [--profile ID ...]` | Fetch, then preview. Local only — refuses to run inside GitHub Actions |
 | `job-digest export-review` | Writes `review/<profile>.csv` from stored evaluations: every job sent, the 30 best unsent and the 15 newest rejections per reason, with an empty `verdict` column. Verdicts already typed are kept on rewrite. Local only — refuses to run inside GitHub Actions. The files are private and gitignored |
+| `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
+| `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
 | `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (§14.5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
@@ -507,7 +535,7 @@ Migrate runs inside `fetch`, `preview` and `send`. After a successful fetch, `pr
 
 On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. A value already set in the shell wins over `.env`, so one run can be overridden. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
-Further read-only commands for querying stored data are added as needed, for example `job-digest explain <job>` (score breakdown) and `job-digest funnel` (recent runs). Any command that prints job content refuses to run inside GitHub Actions.
+Further read-only commands for querying stored data are added as needed. Any command that prints job content refuses to run inside GitHub Actions.
 
 ## 13. Open questions settled during the build
 

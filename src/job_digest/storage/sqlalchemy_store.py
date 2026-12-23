@@ -6,7 +6,7 @@ import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
@@ -106,6 +106,25 @@ class SQLAlchemyStore:
             if row is None:
                 return None
             return self._row_to_job(row)
+
+    def find_job(self, ref: str) -> Job | None:
+        ref = ref.strip()
+        if not ref:
+            return None
+        with session_scope(self._engine) as session:  # type: Session
+            condition = or_(
+                JobTable.source_url == ref,
+                JobTable.apply_url == ref,
+                JobTable.source_job_id == ref,
+            )
+            if ref.isdigit() and len(ref) <= 9:
+                condition = or_(condition, JobTable.id == int(ref))
+            row = (
+                session.execute(select(JobTable).where(condition).limit(1))
+                .scalars()
+                .first()
+            )
+            return None if row is None else self._row_to_job(row)
 
     def get_jobs_for_evaluation(
         self, user_id: str, profile_id: str, since: datetime

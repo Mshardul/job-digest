@@ -28,6 +28,7 @@ from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 from job_digest.pipeline import run_pipeline
 from job_digest.redaction import setup_logging
+from job_digest.report import format_explain, format_funnel, format_job_header
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
@@ -59,6 +60,17 @@ def build_parser() -> argparse.ArgumentParser:
         "export-review",
         help="Write picked and rejected jobs to review/<profile>.csv",
     )
+    explain = subparsers.add_parser(
+        "explain",
+        help="Show why a stored job scored as it did (local only)",
+    )
+    explain.add_argument("job", help="job id, or its exact listing or apply URL")
+    explain.add_argument("--profile", action="append", dest="profiles")
+    funnel = subparsers.add_parser(
+        "funnel",
+        help="Show the funnel counts of recent runs (local only)",
+    )
+    funnel.add_argument("--runs", type=int, default=7, help="how many runs (default 7)")
     answer = subparsers.add_parser(
         "answer",
         help="Match form questions to your answers file (local only)",
@@ -148,6 +160,63 @@ def _cmd_export_review() -> int:
             print(f"{path}: {len(rows)} jobs")
     finally:
         store.close()
+    return 0
+
+
+def _cmd_explain(args: argparse.Namespace) -> int:
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        print("explain refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    wanted = set(args.profiles or [])
+    unknown = wanted - {profile.id for profile in profiles}
+    if unknown:
+        print(f"unknown profile: {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 1
+    ensure_schema()
+    store = storage_pkg.SQLAlchemyStore(settings)
+    try:
+        job = store.find_job(args.job)
+        if job is None or job.id is None:
+            print("no stored job matches", file=sys.stderr)
+            return 1
+        print("\n".join(format_job_header(job)))
+        for profile in profiles:
+            if wanted and profile.id not in wanted:
+                continue
+            evaluation = store.get_evaluation(profile.user_id, profile.id, job.id)
+            print("\n".join(format_explain(job, profile.id, evaluation)))
+    finally:
+        store.close()
+    return 0
+
+
+def _cmd_funnel(args: argparse.Namespace) -> int:
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        print("funnel refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    if args.runs < 1:
+        print("--runs must be at least 1", file=sys.stderr)
+        return 1
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+    except MissingRequiredEnvVarsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    ensure_schema()
+    store = storage_pkg.SQLAlchemyStore(settings)
+    try:
+        lines = format_funnel(store.get_recent_runs(args.runs))
+    finally:
+        store.close()
+    print("\n".join(lines) if lines else "no runs stored")
     return 0
 
 
@@ -370,6 +439,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "export-review":
         return _cmd_export_review()
+    if args.command == "explain":
+        return _cmd_explain(args)
+    if args.command == "funnel":
+        return _cmd_funnel(args)
     if args.command == "answer":
         return _cmd_answer(args)
     if args.command == "dry-run":

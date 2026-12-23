@@ -414,3 +414,21 @@ def assert_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) ->
         (job.source, job.company_normalized, job.title_normalized)
     }
     assert store.sent_job_keys("test-user", "b") == set()
+
+
+def assert_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> None:
+    store.upsert_jobs([sample_job])
+    stored = store.get_job(sample_job.source, sample_job.source_job_id)
+    assert stored is not None and stored.id is not None
+
+    for ref in (
+        str(stored.id),
+        sample_job.source_url,
+        sample_job.apply_url,
+        sample_job.source_job_id,
+    ):
+        found = store.find_job(ref)
+        assert found is not None and found.id == stored.id
+    assert store.find_job("https://example.test/nothing") is None
+    assert store.find_job("") is None
+    assert store.find_job("9" * 30) is None
