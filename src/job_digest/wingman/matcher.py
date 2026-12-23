@@ -28,15 +28,6 @@ STOP_WORDS: frozenset[str] = frozenset(
     }
 )  # fmt: skip
 
-# Words that can flip a yes/no question. For a `choice` entry, a wording that
-# differs by one of these is never a confident match.
-FLIP_WORDS: frozenset[str] = frozenset(
-    {
-        "not", "no", "never", "without", "non", "require", "requires", "required",
-        "need", "needs", "sponsorship", "visa", "authorized", "authorised",
-    }
-)  # fmt: skip
-
 Outcome = Literal["match", "unsure", "no_match"]
 
 
@@ -67,15 +58,12 @@ def _answer_for(entry: AnswerEntry, profile: str | None) -> str:
     return entry.answer
 
 
-def _best_wording(
-    tokens: frozenset[str], entry: AnswerEntry
-) -> tuple[float, str, frozenset[str]]:
-    best: tuple[float, str, frozenset[str]] = (-1.0, entry.question, frozenset())
+def _best_wording(tokens: frozenset[str], entry: AnswerEntry) -> tuple[float, str]:
+    best: tuple[float, str] = (-1.0, entry.question)
     for wording in [entry.question, *entry.variants]:
-        wording_tokens = normalize_tokens(wording)
-        score = _similarity(tokens, wording_tokens)
+        score = _similarity(tokens, normalize_tokens(wording))
         if score > best[0]:
-            best = (score, wording, wording_tokens)
+            best = (score, wording)
     return best
 
 
@@ -86,17 +74,14 @@ def match_question(
     scored = [(_best_wording(tokens, entry), entry) for entry in answers.entries]
     if not scored:
         return MatchResult(question, "no_match", 0.0, None, None, None)
-    (score, wording, wording_tokens), entry = max(scored, key=lambda pair: pair[0][0])
+    (score, wording), entry = max(scored, key=lambda pair: pair[0][0])
     if score < UNSURE_THRESHOLD:
         return MatchResult(question, "no_match", score, None, None, None)
 
     outcome: Outcome = "match" if score >= MATCH_THRESHOLD else "unsure"
-    if outcome == "match" and entry.kind == "choice":
-        if (tokens ^ wording_tokens) & FLIP_WORDS:
-            outcome = "unsure"
     if outcome == "match":
         answer = _answer_for(entry, profile)
-        for (other_score, _, _), other in scored:
+        for (other_score, _), other in scored:
             if other is entry or abs(other_score - score) > 1e-9:
                 continue
             if _answer_for(other, profile) != answer:

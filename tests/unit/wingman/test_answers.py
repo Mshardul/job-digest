@@ -58,3 +58,39 @@ def test_error_never_contains_answer_text(tmp_path: Path) -> None:
     with pytest.raises(AnswersError) as excinfo:
         load_answers(path)
     assert "SECRET-VALUE" not in str(excinfo.value)
+
+
+def test_trust_defaults_to_none(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "entries:\n  - {id: notice, question: Q, kind: fact, answer: A}\n",
+    )
+    answers = load_answers(path)
+    assert answers.entries[0].trust is None
+
+
+def test_trust_accepts_high_medium_low(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "entries:\n"
+        "  - {id: a, question: Q, kind: fact, answer: A, trust: high}\n"
+        "  - {id: b, question: Q, kind: fact, answer: B, trust: medium}\n"
+        "  - {id: c, question: Q, kind: fact, answer: C, trust: low}\n",
+    )
+    answers = load_answers(path)
+    assert [entry.trust for entry in answers.entries] == ["high", "medium", "low"]
+
+
+def test_bad_trust_error_names_entry_not_answer(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "entries:\n"
+        "  - {id: notice, question: Q, kind: fact, "
+        "answer: SECRET-VALUE, trust: High}\n",
+    )
+    with pytest.raises(AnswersError) as excinfo:
+        load_answers(path)
+    message = str(excinfo.value)
+    assert "notice" in message
+    assert "trust" in message
+    assert "SECRET-VALUE" not in message

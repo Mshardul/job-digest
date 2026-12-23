@@ -10,6 +10,8 @@ entries:
       - How soon can you join?
     kind: fact
     answer: 30 days.
+    # Optional trust level (high, medium or low); only high is typed without asking.
+    trust: high
     seen_on: [example-source]
 
   - id: work-authorization

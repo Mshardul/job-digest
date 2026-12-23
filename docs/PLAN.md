@@ -1,7 +1,7 @@
 ---
 role: plan
 created: 2026-11-16
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 status: open
 note: Open work only. Finished work is deleted from here; git history keeps it.
 ---
@@ -22,7 +22,9 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
    - **Later:** same-source reposts. SPEC §5.4 has no same-source condition, so a "same title, different location" pair from one source would merge; decide the rule and write it in SPEC first.
    - **Much later:** closed-job detection (SPEC §5.5), after a trial shows which sources return a complete feed.
 3. **Jobicy and RemoteOK** (SPEC §4), once the merge covers them, so one job does not arrive twice. Trial each source first; record the findings in SPEC §4.1.
-4. **Wingman**: planning only. Nothing is built until the owner agrees a step. The first step to plan is the "needs your decision" guard (WINGMAN §6). After it, in the owner's order: the `trust` field, a triage command for `unmatched.yaml`, the first collector adapter once a source passes the terms check, then the fill design.
+4. **Wingman.** Detailed steps are in [the Wingman plan](superpowers/plans/2026-12-23-wingman.md).
+   - Write the fill design into WINGMAN §6 before any filling code.
+   - First collector adapter: wait until there are real forms and a host passes the terms check.
 5. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
 
 ## Open work, not yet scheduled
@@ -38,7 +40,7 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 
 - RemoteOK: does a multi-tag filter (`python,golang`) mean AND or OR?
 - Which sources return a complete feed (`complete_feed`)?
-- Wingman: which hosts to fill first; the word list for "needs your decision" questions and the `trust` default; the retention period for screenshots and traces under `private/`.
+- Wingman: which hosts to fill first; the retention period for screenshots and traces under `private/`; the daily cap and where it is set.
 
 ## Later (after v1)
 
@@ -48,7 +50,7 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 - **Filtering:** timezone-overlap filtering using the stored `timezone_restriction`.
 - **Pay:** pay-based scoring, with currency conversion.
 - **Eligibility:** an LLM check for jobs whose regions are unknown.
-- **Wingman:** tailored text, application tracking, job choice and form filling. See WINGMAN §1 and §8.
+- **Wingman:** tailored text, application tracking, job choice, form filling, and a smarter yes/no meaning check. See WINGMAN §1 and §8.
 - **Outreach:** a separate project (browser extension) that drafts cold emails for the job page being viewed. Not part of this repository.
 - **Calibration tooling:** a `label <job> good|bad` command to build a labelled set for tuning weights.
 - **Liveness:** a pre-send check that the apply link still works, for the selected jobs only.

@@ -29,6 +29,7 @@ class AnswerEntry(BaseModel):
     answer: str
     profiles: dict[str, str] = Field(default_factory=dict)
     seen_on: list[str] = Field(default_factory=list)
+    trust: Literal["high", "medium", "low"] | None = None
 
     @field_validator("answer")
     @classmethod

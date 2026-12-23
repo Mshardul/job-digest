@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 note: Append-only log of decisions. New entries go at the bottom.
 ---
 
@@ -75,6 +75,14 @@ Its SQLAlchemy dialect is experimental. Neon Postgres works with the standard dr
 
 A single failure is usually temporary, such as rate limiting. The email footer and GitHub's failed-run email already report it, and extra alerts get ignored.
 
+## 2026-12-23 — No sensitive-question guard; owner submits
+
+The owner reviews every form before pressing submit, so a guard adds manual work without adding safety.
+
 ## 2026-12-23 — Silent-source alert after three runs, configurable
 
 Small feeds have quiet days, so three runs avoids false alarms. A setting lets a fork tighten it without a code change.
+
+## 2026-12-23 — No choice flip-word guard; owner checks answers
+
+The owner checks every yes/no answer before submitting and stores look-alike questions separately, so the word-list check adds false doubts without adding safety.

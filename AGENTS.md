@@ -44,4 +44,4 @@ Run the checks listed under Development in [README.md](README.md). All must pass
 
 - Each fact has one home. SPEC and WINGMAN state agreed behavior in the present tense, with no dates, milestones or status. ARCHITECTURE has no file tree. PLAN holds only open work. HLD holds diagrams only. HOWTO holds operator steps only.
 - Every document starts with a metadata block: `role` (`truth` or `plan`), `created` and `last_updated`; a plan also has `status` (`open`, `dropped`, `accepted`, `done` or `archive`). Update `last_updated` in the same commit as the change. `scripts/check_docs.py` enforces this.
-- Record a decision in [docs/DECISIONS.md](docs/DECISIONS.md): the decision in at most 10 words, and the reason in one paragraph of at most 30 words. Never edit an entry; add a new one.
+- Record a decision in [docs/DECISIONS.md](docs/DECISIONS.md): the decision in at most 10 words, and the reason in one paragraph of at most 30 words. Never edit an entry; add a new one. Only architecture, technology, product-scope or safety decisions qualify; tuning values and internal design do not.

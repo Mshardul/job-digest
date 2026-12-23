@@ -82,38 +82,23 @@ def test_empty_bank_is_no_match() -> None:
     assert result.entry_id is None
 
 
-def test_choice_guard_downgrades_a_flipped_question() -> None:
-    flipped = (
-        "Do you now or will you in the future not require visa sponsorship "
-        "to work here?"
-    )
-    result = match_question(flipped, _bank(SPONSOR))
-    assert result.score >= 0.8
-    assert result.outcome == "unsure"
-    assert result.answer is None
-
-
-def test_choice_without_flip_still_matches() -> None:
+def test_choice_entry_matches_like_any_other() -> None:
     same = "Do you now or will you in the future require visa sponsorship to work here?"
     result = match_question(same, _bank(SPONSOR))
     assert result.outcome == "match"
     assert result.answer == "No."
 
 
-def test_guard_applies_to_choice_entries_only() -> None:
-    fact = {
-        "id": "links",
-        "question": (
-            "Share a link to your public portfolio or code samples website repository"
-        ),
-        "kind": "fact",
-        "answer": "https://example.com/me",
-    }
-    result = match_question(
-        "Share a link to your public portfolio or code samples website repository not",
-        _bank(fact),
+def test_flipped_wording_matches_when_score_is_high() -> None:
+    # Accepted trade-off: the owner reviews every answer before submitting.
+    flipped = (
+        "Do you now or will you in the future not require visa sponsorship "
+        "to work here?"
     )
+    result = match_question(flipped, _bank(SPONSOR))
+    assert result.score >= 0.8
     assert result.outcome == "match"
+    assert result.answer == "No."
 
 
 def test_tie_between_entries_with_different_answers_is_unsure() -> None:

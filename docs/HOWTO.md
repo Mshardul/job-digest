@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 note: Task-oriented steps for running your own copy.
 ---
 
@@ -273,13 +273,13 @@ Wingman answers application-form questions from your own handbook of prepared an
    | Outcome | Meaning |
    |---|---|
    | `MATCH` | Close enough to a stored wording. It shows the answer and the wording it matched, so check them at a glance |
-   | `UNSURE` | Similar to something stored, but not enough, or a yes/no question that differs by a word like *not* or *require*. No answer is printed; the closest wording is shown |
+   | `UNSURE` | Similar to something stored, but not enough. No answer is printed; the closest wording is shown |
    | `NO MATCH` | Nothing close |
 
 4. Answer the `UNSURE` and `NO MATCH` questions by hand. Each one is also saved, wording only, in `private/unmatched.yaml`. When you have time, add them (and their answers) to `private/answers.yaml`, and the same questions will match next time. Delete `unmatched.yaml` entries as you go.
 5. You fill the form and submit it yourself. Wingman never does.
 
-Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds and the list of yes/no-flipping words are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
+Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
 
 **Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` refuses any host that is not on its allowlist.
 

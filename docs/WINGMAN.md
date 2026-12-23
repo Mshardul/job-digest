@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 note: Source of truth for Wingman. Reasons for decisions are in DECISIONS.md.
 ---
 
@@ -46,6 +46,7 @@ Nothing is ever submitted without the owner's review.
 | `answer` | The prepared answer; not blank |
 | `profiles` | Optional answers per profile id that replace `answer` for that profile |
 | `seen_on` | Sources where the question appeared |
+| `trust` | Optional: `high`, `medium` or `low`; only `high` is typed without asking; missing, `medium` or `low` asks first |
 
 A load error names the entry id and never echoes an answer. The file is plain YAML so it stays the contract if Wingman or the humanizer ever moves to its own repository.
 
@@ -70,11 +71,9 @@ A load error names the entry id and never echoes an answer. The file is plain YA
 
 | Outcome | When | Printed |
 |---|---|---|
-| `MATCH` | Score at least 0.8, the closest entry is not tied with another entry that has a different answer, and the guard below does not apply | The answer, and the stored wording it matched |
-| `UNSURE` | Score from 0.5 up to the match line, or a match that the guard or a tie downgraded | The closest wording and its score; no answer |
+| `MATCH` | Score at least 0.8, and the closest entry is not tied with another entry that has a different answer | The answer, and the stored wording it matched |
+| `UNSURE` | Score from 0.5 up to the match line, or a match that a tie downgraded | The closest wording and its score; no answer |
 | `NO MATCH` | Score under 0.5 | Nothing but the question |
-
-**Guard for `choice` entries.** A yes/no question can flip meaning with one word. For a `choice` entry, if the two wordings differ by a negation or requirement word (for example `not`, `no`, `without`, `require`, `sponsorship`, `visa`, `authorized`), the result is `UNSURE` however high the score. The word list and both thresholds are constants in the code, tuned on the owner's real forms.
 
 **Unanswered questions.** Every `UNSURE` and `NO MATCH` question is appended to `unmatched.yaml` next to the answers file, as its wording, its closest entry id and its score, without repeats (compared after normalizing). It never holds an answer. The owner answers these by hand, then adds them to the answers file so the next run matches them.
 
@@ -100,13 +99,7 @@ Filling needs its own design added here first. Which sites it covers is decided 
 - It never solves, bypasses or retries around a blocker. It continues only when the owner says so.
 
 **Answers**
-- **Needs your decision.** Questions about legal consent, EEO or demographic data, background checks and similar are never answered from the file and never typed.
-  - This applies to `job-digest answer` and the skill too.
-  - Such a question is never `MATCH`. It is shown as `UNSURE` with the note "needs your decision".
-  - The word list is a constant in the code, like the `choice` guard in §5.
-- **Trust.** An answer may carry an optional `trust` of `high`, `medium` or `low`.
-  - Only `high` may be typed without asking.
-  - `medium`, `low` and a missing `trust` ask first.
+- **Trust.** See `trust` in §3.
 - **Dry run first.** The default run reads the form, matches and writes a report, and types nothing. Typing needs an explicit `--live`.
 - **Unknown questions.** Wingman pauses on each one. The owner answers in the browser and presses ENTER in the terminal. The question goes to `unmatched.yaml`.
 
@@ -131,8 +124,8 @@ A separate module, `job_digest.wingman.humanizer`, so it can later move out of W
 
 - It is a pure timing policy. It imports no Playwright and nothing from the rest of `job_digest`; a test checks the import boundary. The caller applies the timings.
 - It decides: delay per keystroke, characters per burst, thinking pauses, an occasional typo that is backspaced and retyped, delay between fields, and delay between jobs.
-- It is seedable. Named profiles `careful`, `normal` and `fast` are versioned (for example `normal@v1`). The profile version and seed are stored with each job's private record, so a run can be replayed.
-- Starting values, to be tuned by use: keystroke delay log-normal with a median near 110 ms; bursts of 3 to 10 characters; thinking pauses on about 5% of bursts; typos on 1 to 2% of characters; 0.5 to 1.0 s between fields.
+- It is seedable. Named profiles `careful`, `normal` and `fast` are versioned (for example `normal@v1`). The profile version and seed are stored with each job's private record, so a run can be replayed. Each call takes a key (the field label, or the job id for the job delay) and draws from its own generator derived from the seed and key, so any field replays alone and call order does not matter.
+- Defaults for `normal@v1`, to be tuned by use: keystroke delay log-normal with median 110 ms and sigma 0.35; bursts of 3 to 10 characters; thinking pauses of 0.4 to 1.2 s on 5% of bursts; typos on 1.5% of ASCII QWERTY letters (backspaced and retyped; characters outside the map are never mistyped); 0.5 to 1.0 s between fields; 20 to 60 s between jobs. `careful@v1` scales every delay by 1.5× and `fast@v1` by 0.6×; sigma, rates and burst bounds stay unchanged.
 - Its purpose is pacing and a typing rhythm the owner can follow while reviewing. It does not replace the terms check, the robots.txt check, blocker handling or the owner's submit (§6), and it is not used to hide automation. The 2 to 5 second request jitter in §4 is separate and stays in the collector.
 
 ## 8. Layout, deferred and rejected
