@@ -26,10 +26,43 @@ def test_missing_command_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
     assert "job-digest" in captured.out + captured.err
 
 
-@pytest.mark.parametrize("argv", [["explain", "1"], ["funnel"]])
-def test_inspection_commands_refuse_in_github_actions(
+@pytest.mark.parametrize(
+    ("command", "argv"),
+    [
+        ("answer", ["answer"]),
+        ("export-review", ["export-review"]),
+        ("explain", ["explain", "1"]),
+        ("funnel", ["funnel"]),
+        ("dry-run", ["dry-run"]),
+        ("preview", ["preview"]),
+    ],
+)
+def test_commands_refuse_in_github_actions(
     capsys: pytest.CaptureFixture[str],
+    command: str,
     argv: list[str],
 ) -> None:
     assert main(argv, env={"GITHUB_ACTIONS": "true"}) == 2
-    assert "refuses to run in GitHub Actions" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"{command} refuses to run in GitHub Actions" in captured.err
+
+
+def test_explicit_env_overrides_ambient_github_actions(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert main(["funnel", "--runs", "0"], env={}) == 1
+    assert "--runs must be at least 1" in capsys.readouterr().err
+
+
+def test_omitted_env_reads_ambient_github_actions(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert main(["funnel"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "funnel refuses to run in GitHub Actions" in captured.err

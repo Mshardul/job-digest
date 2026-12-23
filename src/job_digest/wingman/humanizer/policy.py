@@ -85,11 +85,11 @@ _NORMAL_V1 = Profile(
 )
 
 
-def _scale_delays(name: str, version: int, factor: float) -> Profile:
+def _scale_delays(name: str, factor: float) -> Profile:
     base = _NORMAL_V1
     return Profile(
         name=name,
-        version=version,
+        version=base.version,
         median_keystroke_ms=base.median_keystroke_ms * factor,
         lognorm_sigma=base.lognorm_sigma,
         burst_min=base.burst_min,
@@ -112,9 +112,9 @@ def _scale_delays(name: str, version: int, factor: float) -> Profile:
 
 
 PROFILES: dict[str, Profile] = {
-    "careful@v1": _scale_delays("careful", 1, 1.5),
+    "careful@v1": _scale_delays("careful", 1.5),
     "normal@v1": _NORMAL_V1,
-    "fast@v1": _scale_delays("fast", 1, 0.6),
+    "fast@v1": _scale_delays("fast", 0.6),
 }
 
 

@@ -12,6 +12,7 @@ from job_digest.wingman.humanizer import (
     Backspace,
     Humanizer,
     Key,
+    Pause,
     TypeAction,
 )
 
@@ -109,6 +110,25 @@ def test_bursts_between_3_and_10() -> None:
     draws = [humanizer._sample_burst_length(rng) for _ in range(1000)]
     assert all(3 <= length <= 10 for length in draws)
     assert set(draws) == set(range(3, 11))
+
+
+def test_think_pause_rate_near_5_percent() -> None:
+    normal = PROFILES["normal@v1"]
+    text = "a" * 50000
+    actions = Humanizer("normal@v1", 353).plan_typing(text, "field")
+    pauses = [action for action in actions if isinstance(action, Pause)]
+    mean_burst = (normal.burst_min + normal.burst_max) / 2
+    expected_bursts = (len(text) - 1) / mean_burst
+    rate = len(pauses) / expected_bursts
+    assert 0.035 <= rate <= 0.065
+
+
+def test_think_pauses_within_400_to_1200_ms() -> None:
+    text = "a" * 50000
+    actions = Humanizer("normal@v1", 353).plan_typing(text, "field")
+    pauses = [action for action in actions if isinstance(action, Pause)]
+    assert pauses
+    assert all(400.0 <= pause.delay_ms <= 1200.0 for pause in pauses)
 
 
 def test_field_delay_within_500_to_1000_ms() -> None:

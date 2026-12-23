@@ -81,5 +81,7 @@ def test_validate_profile_hides_ids_in_github_actions(
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     assert code == 0
+    assert "Profile is valid." in captured.out
+    assert "1 warning" in captured.err
     assert "backend-lead" not in combined
     assert "Backend Lead" not in combined
