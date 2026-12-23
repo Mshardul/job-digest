@@ -1,11 +1,21 @@
+---
+role: truth
+created: 2026-11-16
+last_updated: 2026-12-23
+note: Source of truth. Every decision goes through this file first.
+---
+
 # Job Digest — Product Specification
 
-This document defines what Job Digest does. It is the source of truth for implementation: code follows this spec, and any deviation is agreed first and then written here.
+This document defines what Job Digest does. It is the source of truth for implementation: every decision goes through this spec first, and code follows it. If code contradicts the spec, the code is wrong; report it. Any deviation is agreed first and then written here.
 
 Related documents:
 - [ARCHITECTURE.md](ARCHITECTURE.md) — how the code is structured, configured and deployed
 - [SECURITY.md](SECURITY.md) — privacy and security guards
-- [PLAN.md](PLAN.md) — build milestones and the post-v1 backlog
+- [PLAN.md](PLAN.md) — open work and the backlog
+- [DECISIONS.md](DECISIONS.md) — why decisions were made
+- [WINGMAN.md](WINGMAN.md) — the application assistant, separate from the digest
+- [BENCHMARKS.md](BENCHMARKS.md) — measured database size over time
 
 ---
 
@@ -37,7 +47,7 @@ The goal is a list short enough to read over coffee: at most ten jobs per profil
 - Flagging a job that appears under several of a user's profiles, or showing which profiles overlap most.
 - Outreach help (finding contacts, drafting cold emails). Planned as a separate project; see PLAN.md.
 
-Wingman (§14) is separate from the daily pipeline and is not part of the digest.
+Wingman ([WINGMAN.md](WINGMAN.md)) is separate from the daily pipeline and is not part of the digest.
 
 These are tracked in the backlog in [PLAN.md](PLAN.md).
 
@@ -49,11 +59,7 @@ These are tracked in the backlog in [PLAN.md](PLAN.md).
 
 Until the newsletter exists, anyone else can run Job Digest by forking the repository and supplying their own credentials and profile (see the README and HOWTO.md).
 
-### 2.4 First deployment (v0)
-
-The first deployment implements a thin slice of this spec: one source (Himalayas), several profiles, the gates and scoring needed to pick a useful ten per profile, one email per enabled profile, and the daily schedule. What it includes and defers is listed in [PLAN.md](PLAN.md#thin-slice-v0--first-deployment). Everything deferred stays in scope for v1 and is added in later increments.
-
-### 2.5 Profiles
+### 2.4 Profiles
 
 One `profile.yaml` (and one `JOB_DIGEST_PROFILE` secret) holds shared settings plus a `profiles:` list. A single search is a list of one. The flat single-profile file shape is not accepted.
 
@@ -110,7 +116,7 @@ Four sources are used. Remotive is not used: its public feed is small, delayed b
 
 Himalayas request count grows with the number of distinct per-profile queries and pages. The other sources stay at a handful of requests a day.
 
-We Work Remotely has no search, so every job from its two feeds is a candidate for every profile; the role gate (§6.1) does the filtering. A trial on 2026-12-22 found 214 listings from the last 30 days across both feeds, 168 of them marked "Anywhere in the World".
+We Work Remotely has no search, so every job from its two feeds is a candidate for every profile; the role gate (§6.1) does the filtering. In a 30-day sample, 168 of 214 listings across both feeds were marked "Anywhere in the World".
 
 ### 4.0 Per-profile Himalayas queries
 
@@ -126,29 +132,22 @@ A profile's candidates are the linked jobs posted within the last 30 days. If a 
 
 If a candidate was already evaluated for that profile, `profile_version` is unchanged, and the job fingerprint is unchanged, the stored evaluation is reused, including its matched skills. The fingerprint covers title, company, regions, description, tags, pay and posted time.
 
-For each country in `eligible_regions` (not `Worldwide`, `APAC` and other areas), every query is sent with that `country` filter. The common queries and the profile's top role title are also sent without it, to find jobs that name no country. With no country listed, nothing is filtered. On 2026-12-22, unfiltered searches had 0–3 of 20 results open to India; filtered ones had 20 of 20.
+For each country in `eligible_regions` (not `Worldwide`, `APAC` and other areas), every query is sent with that `country` filter. The common queries and the profile's top role title are also sent without it, to find jobs that name no country. With no country listed, nothing is filtered. In a trial, unfiltered searches had 0–3 of 20 results open to India; filtered ones had 20 of 20.
 
-### 4.1 Query behaviour to confirm during the build
+### 4.1 Observed source behaviour
 
-The queries live in configuration, so adjusting them is a config change, not a code change. These behaviours are confirmed by trial calls before the queries are finalized:
+The queries live in configuration, so adjusting them is a config change, not a code change. The findings below come from trial calls and describe the APIs as observed; an API can change, so recheck after any unexpected result. Findings from a new trial are written here (AGENTS rule 4).
 
-- Whether a multi-word Himalayas `q` means AND or OR.
-- Whether a multi-tag RemoteOK filter (`python,golang`) means AND or OR.
-- What Himalayas does with a `country` filter for the profile's country, and whether it is worth using.
-- Whether a Himalayas `guid` is unique per job, and which `salaryPeriod` and `employmentType` values the API returns.
-
-Himalayas trial on 2026-12-20, with a 2-second pause between requests:
+Himalayas, with a 2-second pause between requests:
 
 - Response shape: top-level `comments`, `updatedAt`, `offset`, `limit` (20), `totalCount`, `jobs`. Job keys include `applicationLink`, `categories`, `companyName`, `currency`, `description` (HTML), `employmentType`, `guid`, `locationRestrictions`, `maxSalary`, `minSalary`, `pubDate` (unix seconds), `salaryPeriod`, `seniority` (list), `timezoneRestrictions` (list of ints) and `title`.
 - `guid` is unique per job and is the Himalayas listing URL. `applicationLink` is a different Himalayas URL. The adapter uses `guid` as `source_job_id` and `source_url`.
 - `totalCount` is capped at 5000. `q=backend engineer` and `q=python` both reported 5000. `q=tech lead` reported 644, while `q=tech` reported 2012, so a two-word `q` is closer to AND than OR, but matching is not limited to the title: only 11 of 20 `tech lead` page-1 titles contained both words.
 - `salaryPeriod` values seen: `annual`, `monthly`, `hourly`. `employmentType` values seen: `Full Time`, `Contractor`, `Temporary`, `Part Time`, `Intern`.
 - `country=India` and `country=IN` both narrowed `backend engineer` from 5000 to 636, and every job on that page listed India. The filter is useful later; queries now use it (§4.0), with a few unfiltered searches kept.
-- A later dry-run on 2026-12-20 fetched 96 jobs from `backend engineer`, `tech lead` and `python`. `tech lead` also returned sales and marketing "lead" roles; `python` also returned SEO and analyst roles. Two profiles then selected no jobs. That is why Himalayas search is now per profile (§4.0) and why a title that matches no role tier is excluded (§6.1).
+- A dry-run fetched 96 jobs from `backend engineer`, `tech lead` and `python`. `tech lead` also returned sales and marketing "lead" roles; `python` also returned SEO and analyst roles. Two profiles then selected no jobs. That is why Himalayas search is now per profile (§4.0) and why a title that matches no role tier is excluded (§6.1).
 - `page=0` behaves like page 1. Page 251 still returned 20 jobs after `totalCount` 5000. Page 9999 returned an empty `jobs` list. The adapter still stops on an empty page and on `max_pages`.
 - A listing with a blank `guid` or a missing or non-numeric `pubDate` is skipped.
-
-RemoteOK AND/OR remains open until that source is built.
 
 ### 4.2 Pagination
 
@@ -161,7 +160,7 @@ RemoteOK AND/OR remains open until that source is built.
 ### 4.3 Etiquette
 
 - A fixed, descriptive User-Agent on every request.
-- Himalayas queries run one at a time, with a random 1–2 seconds between requests. Running 3 at a time drew HTTP 429 in a trial on 2026-12-22.
+- Himalayas queries run one at a time, with a random 1–2 seconds between requests. Running 3 at a time drew HTTP 429 in a trial.
 - A 1–2 second delay between requests to the same source when queries are not run in parallel (the client defaults to 2 seconds).
 - Exponential backoff on HTTP 429 and transient 5xx responses.
 - No live API calls in tests; tests use recorded fixtures.
@@ -205,7 +204,7 @@ Every listing, whatever its source, is converted into this shape. All labels are
 | `pay_raw` | Original pay text |
 | `posted_at` | Publication time (UTC) |
 | `first_seen_at`, `last_seen_at` | When Job Digest first and last saw the listing (UTC) |
-| `description` | Plain text; stripped after the retention period (§10.3) |
+| `description` | Plain text; kept in full (no retention job, §10.3) |
 | `tags` | Source tags |
 | `also_on` | Other sources where the same job appeared (§5.4) |
 
@@ -230,17 +229,17 @@ Taken from the source's structured field when one exists. Otherwise inferred fro
 - The richest copy is kept: one with pay listed and regions parsed beats one without.
 - The other copies are recorded in the kept job's `also_on` field.
 
-Until milestone 4 adds merging, a copy is skipped instead, per profile and only across sources: a job is not selected if another source's copy was already sent to that profile, and a non-Himalayas job is not selected if a Himalayas copy reaches `min_fit` in the same run. A job with no company or title never matches.
+A job with no company or title never matches.
 
 ### 5.5 Closed jobs
 
-A job is marked `closed` only when its source returns a complete feed (one that lists every open job) and the job is missing from a successful fetch. Each source adapter declares `complete_feed`, `false` by default; it is set to `true` only after a trial confirms the feed is complete (milestones 2–3).
+A job is marked `closed` only when its source returns a complete feed (one that lists every open job) and the job is missing from a successful fetch. Each source adapter declares `complete_feed`, `false` by default; it is set to `true` only after a trial confirms the feed is complete.
 
 Sources that return only a recent window (typically Himalayas, RemoteOK and Jobicy) never close jobs: a job missing from them has most likely aged out of the window, not closed. A failed or empty fetch never closes anything. For those sources the 30-day age gate (§6) limits how long a job can stay a candidate.
 
 ## 6. Gates (hard filters)
 
-Gates run once per profile. A job that fails any gate for that profile is stored with status `excluded` and an `exclusion_reason` naming the gate. The excluded role types, levels and languages come from the merged profile (`exclude`; see §2.5 and `profile.example.yaml`). A job passes for a profile only if all of these hold:
+Gates run once per profile. A job that fails any gate for that profile is stored with status `excluded` and an `exclusion_reason` naming the gate. The excluded role types, levels and languages come from the merged profile (`exclude`; see §2.4 and `profile.example.yaml`). A job passes for a profile only if all of these hold:
 
 1. It is remote.
 2. It is open to the profile's eligible regions, or its regions are unknown (§6.2).
@@ -254,7 +253,7 @@ Gates run once per profile. A job that fails any gate for that profile is stored
 
 Title matching for exclusions is case-insensitive and on whole words; multi-word entries match as phrases. `Java` excludes "Java Developer" and does not exclude "JavaScript Engineer".
 
-In v0 every Himalayas listing is treated as remote, so the remote gate is not applied until the other sources land.
+Himalayas and We Work Remotely list only remote jobs, so every listing from them is treated as remote. A source that also lists on-site jobs gets its own remote check when it is added.
 
 ### 6.1 Role domain
 
@@ -275,7 +274,7 @@ Eligible regions come from the profile (`eligible_regions`): for example the use
 
 A job whose regions are `["United States"]` is excluded for a profile eligible for India. A job whose regions are `["United States", "India"]` is kept. An empty Himalayas `locationRestrictions` list is stored as worldwide and is kept only when the profile lists a worldwide region. Unknown regions still pass.
 
-The share of jobs ending up as `–` is measured during the build (milestone 5) to judge whether the parser is good enough.
+The share of jobs left with `–` shows whether the parser is good enough; `region_source` makes it measurable.
 
 ## 7. Scoring
 
@@ -321,7 +320,7 @@ matched_weight = Σ weight(skill) × location_factor(skill)
 skills_fit     = 40 × min(1, matched_weight / skills_saturation)
 ```
 
-- **Saturation, not a share of everything.** A listing names a handful of skills, not all of the user's. `skills_saturation` is the matched weight that already counts as a full match. Default: half of the total weight; calibrated in milestone 6.
+- **Saturation, not a share of everything.** A listing names a handful of skills, not all of the user's. `skills_saturation` is the matched weight that already counts as a full match. Default: half of the total weight; each profile can override it.
 - **Location factor.** 1.0 when the skill appears in the title or tags; 0.5 when it appears only in the description; 0.25 when that skill's match sits in the same sentence as "nice to have", "bonus" or "preferred".
 - Each skill counts once.
 - **Weights** express how safely the user can discuss a skill: high for strong skills, low or zero for skills only touched briefly.
@@ -366,7 +365,7 @@ Selection runs once per profile:
 
 1. **Recent bucket first:** jobs posted within the last 7 days (configurable).
 2. Only if the recent bucket holds fewer than 10 jobs, add jobs posted 8–30 days ago.
-3. Drop jobs whose `fit` (§7) is below that profile's `min_fit` (configurable; calibrated with dry runs).
+3. Drop jobs whose `fit` (§7) is below that profile's `min_fit` (configurable).
 4. Sort by total score; break ties by newer `posted_at`.
 5. Take the top 10.
 6. Never include a job already sent to this profile (sent history keyed by `user_id` + `profile_id` + job, or a stored evaluation status of `sent`). The same job may be sent to two different profiles.
@@ -415,12 +414,12 @@ Himalayas was unavailable today.
 
 ### 9.3 Template
 
-Subject lines, settled 2026-12-20:
+Subject lines:
 
 - With jobs: `[<name>] Job Digest — <n> jobs · <date in profile timezone>`
 - Empty day: `[<name>] Job Digest — no matches today`
 
-The body is a plain compact list plus an HTML alternative. Thin-day and empty-day wording, and any further visual polish, can still be adjusted in milestone 7. Until then, the content in §9.2 is the agreed baseline.
+The body is a plain compact list plus an HTML alternative. The content in §9.2 is the agreed baseline.
 
 ### 9.4 Time display
 
@@ -461,26 +460,11 @@ Each run records whether fetching finished. A crash after some pages have been s
 
 ### 10.3 Retention
 
-- Job descriptions are stripped after about 90 days (configurable). All other fields are kept.
+- No retention job for now: every field, descriptions included, is kept. At the measured growth (BENCHMARKS.md) the free database lasts well over a year.
+- If growth changes that, add a job that strips descriptions after a set number of days (the other fields stay) and update this section first.
 - Old records stay queryable from the CLI.
 
-**Size benchmark** (measured 2026-12-23, Neon Postgres, 16 runs, Himalayas and WWR, profiles as then enabled). Run in the Neon SQL editor; it prints table names, row estimates and sizes only:
-
-```sql
-select relname, n_live_tup as approx_rows,
-       pg_size_pretty(pg_total_relation_size(relid)) as total_size
-from pg_stat_user_tables order by pg_total_relation_size(relid) desc;
-```
-
-| Table | Approx. rows | Size |
-|---|---|---|
-| `jobs` | 3,251 | 15 MB |
-| `job_evaluations` | 7,047 | 1,848 kB |
-| `profile_job_matches` | 5,530 | 1,616 kB |
-| `sent_history` | 136 | 56 kB |
-| `runs` | 16 | 32 kB |
-
-About 4.6 KB per job, mostly descriptions, and roughly 1 MB of growth per daily run. At that rate Neon's free 0.5 GB lasts about 16 months. Rerun the query to compare growth against this table before deciding the retention window.
+Check the database size with the query in [HOWTO.md](HOWTO.md) and record the numbers in [BENCHMARKS.md](BENCHMARKS.md). Compare growth against earlier rows before deciding whether retention is needed.
 
 ### 10.4 Profile versioning
 
@@ -505,7 +489,7 @@ Alerts are separate from the digest and never appear in it.
 - Enabled by default (`alerts.enabled`, overridable by environment variable).
 - Sent to `ALERT_TO`, falling back to `NOTIFY_TO` when unset.
 - Triggered by:
-  - a source returning zero jobs for 2–3 consecutive runs;
+  - a source returning zero jobs for several consecutive runs (`alerts.silent_runs`, default 3, overridable by environment variable);
   - a failed database migration;
   - the database being unreachable (the email step does not need the database, so this alert can still be sent).
 - After an alert, the workflow fails so GitHub's own failed-run notification also fires (an account setting).
@@ -522,7 +506,7 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest export-review` | Writes `review/<profile>.csv` from stored evaluations: every job sent, the 30 best unsent and the 15 newest rejections per reason, with an empty `verdict` column. Verdicts already typed are kept on rewrite. Local only — refuses to run inside GitHub Actions. The files are private and gitignored |
 | `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
 | `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
-| `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (§14.5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
+| `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (WINGMAN §5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
 | `make fetch` | Fetch Himalayas and store the pages |
@@ -536,161 +520,3 @@ Migrate runs inside `fetch`, `preview` and `send`. After a successful fetch, `pr
 On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. A value already set in the shell wins over `.env`, so one run can be overridden. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
 Further read-only commands for querying stored data are added as needed. Any command that prints job content refuses to run inside GitHub Actions.
-
-## 13. Open questions settled during the build
-
-| Question | Settled in |
-|---|---|
-| Himalayas AND/OR, `country` filter, `guid` uniqueness and salary/employment values | Settled: 2026-12-20 (SPEC §4.1) |
-| RemoteOK multi-tag AND/OR | Milestone 3 |
-| Production database and its SQLAlchemy driver | Settled: Neon Postgres with `psycopg` (ARCHITECTURE §5) |
-| Several profiles per user, one email per enabled profile | Settled: 2026-12-20 (SPEC §2.5, §9) |
-| Email subject line | Settled: 2026-12-20 (SPEC §9.3) |
-| Share of jobs with unknown regions | Milestone 5 |
-| `min_fit` and `skills_saturation` values | Milestone 6 / v0 calibration |
-| Skill-matching false positives (fixture set) | Milestone 6 |
-| Which sources return a complete feed (`complete_feed`) | Milestones 2–3 |
-| Remaining email template polish | Milestone 7 |
-| Schedule keepalive mechanism | Milestone 8 |
-
-## 14. Wingman
-
-Wingman is the owner's application assistant (called the apply helper before 2026-12-23). It is separate from the daily pipeline: it never runs in GitHub Actions, never touches the database, and nothing in §3 depends on it. Design: `docs/superpowers/specs/2026-12-22-apply-helper-design.md` (v1) and `docs/superpowers/specs/2026-12-23-wingman-design.md` (direction after v1).
-
-### 14.1 Scope (v1)
-
-- A bank of the questions application forms most often ask, each with a prepared answer, in the private folder (§14.2).
-- A Claude skill, `wingman`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
-- A small collector script that gathers the first set of questions from application forms, once per source (§14.4). It has no source adapter yet.
-- A command, `job-digest answer`, that matches pasted questions to the answers file with plain text matching and no model (§14.5). The skill is an optional extra; the command does not need it.
-
-Not in v1: filling forms, logging in, submitting, fetching a page during an application, tailored text per job, tracking applications, and choosing which jobs to apply to. These come later, one at a time, each added here first:
-
-| Step | What | Needs |
-|---|---|---|
-| 2 | Tailored cover notes and "why us" answers per job | Job text from the digest or review export; `narrative` answers as a base |
-| 3 | Tracking applications | A command and a table keyed by `(user_id, profile_id, job_id)`, with a migration |
-| 4 | Choosing which jobs to apply to | The existing score and the `verdict` column of `export-review` |
-| 5 | Filling forms in the owner's browser; the owner reviews and submits | Its own design added here first, a terms check per host (§14.4), and the rules in §14.6 and §14.7 |
-
-Nothing is ever submitted without the owner's review.
-
-### 14.2 Private folder
-
-`private/` holds the answers file, the collected questions (`private/questions/<source>.yaml`), the CV and later the tracking file. It is gitignored and blocked by the pre-commit hook (SECURITY.md §2.1). `private.example/` holds a neutral example. When the owner runs the skill, the answers enter the Claude session; the repository, logs and CI never see them.
-
-### 14.3 Answers file
-
-`private/answers.yaml` is plain YAML with a list of entries:
-
-| Field | Meaning |
-|---|---|
-| `id` | Stable key, pattern `^[a-z][a-z0-9-]*$`, unique |
-| `question` | Canonical wording |
-| `variants` | Other wordings seen on real forms |
-| `kind` | `fact`, `choice` or `narrative` (one base answer in v1) |
-| `answer` | The prepared answer; not blank |
-| `profiles` | Optional answers per profile id that replace `answer` for that profile |
-| `seen_on` | Sources where the question appeared |
-
-A load error names the entry id and never echoes an answer.
-
-### 14.4 Collector
-
-- Run locally by the owner, headed, for one form URL at a time. It refuses to run when `GITHUB_ACTIONS=true`.
-- One adapter per source reads only question labels, field types and whether a field is required. It never fills a field, logs in or clicks submit, and the model has no field for a value.
-- Guards, in order: the host is on the allowlist (a host joins it only after the ARCHITECTURE §3.3 terms check, recorded below); the site's robots.txt allows the path, and an unreachable or unparsable robots.txt means refuse; the final URL after navigation is still on the allowlist; 2 to 5 seconds of random jitter before the request. Jitter is etiquette, not permission.
-- Himalayas is always denied, even if listed: its terms forbid automated tools and its robots.txt disallows `/apply`. For a Himalayas job the owner opens the link and uses the employer's page.
-- Logs carry counts only. Tests use sanitized fixture HTML and make no live requests.
-
-### 14.5 Answer command
-
-`job-digest answer [FILE] [--profile ID] [--answers PATH]` reads questions, one per line, from `FILE` or standard input; blank lines are ignored. It answers from the answers file (default `private/answers.yaml`) and never calls a model or any network service. It prints the owner's answers, so it refuses to run when `GITHUB_ACTIONS=true`, like the other commands that print content.
-
-**Matching.** A question and every stored `question` and `variants` wording are normalized: lowercased, punctuation removed, a short list of filler words dropped (such as "do", "you", "your", "the", "please"). The score is the share of words the two have in common (intersection over union), from 0 to 1, taken against the closest wording. `--profile` picks that profile's override from `profiles`, otherwise `answer` is used.
-
-| Outcome | When | Printed |
-|---|---|---|
-| `MATCH` | Score at least 0.8, the closest entry is not tied with another entry that has a different answer, and the guard below does not apply | The answer, and the stored wording it matched |
-| `UNSURE` | Score from 0.5 up to the match line, or a match that the guard or a tie downgraded | The closest wording and its score; no answer |
-| `NO MATCH` | Score under 0.5 | Nothing but the question |
-
-**Guard for `choice` entries.** A yes/no question can flip meaning with one word. For a `choice` entry, if the two wordings differ by a negation or requirement word (for example `not`, `no`, `without`, `require`, `sponsorship`, `visa`, `authorized`), the result is `UNSURE` however high the score. The word list and both thresholds are constants in the code, tuned on the owner's real forms.
-
-**Unanswered questions.** Every `UNSURE` and `NO MATCH` question is appended to `unmatched.yaml` next to the answers file, as its wording, its closest entry id and its score, without repeats (compared after normalizing). It never holds an answer. The owner answers these by hand, then adds them to the answers file so the next run matches them.
-
-The command prints a final line with the three counts. Logs carry counts only.
-
-Terms findings per source are recorded here when each adapter is added.
-
-- **Himalayas (2026-12-22):** denied. Its terms forbid automated tools and its robots.txt disallows `/apply`.
-- **We Work Remotely (2026-12-22):** no collector adapter. Its robots.txt allows job pages but disallows `/job-seekers/account/`. The "Apply now" button on a listing leads to `/job-seekers/account/register`, an account sign-up page on that disallowed path, and the collector never logs in. No application form is reachable. A keyword scan of the terms page for scraping, crawling and automation found no prohibition, but the page was not read in full.
-
-### 14.6 Form filling (step 5; not built, rules fixed now)
-
-Filling is a later increment. It needs its own design added to this section first. Which sites it covers is decided then; no site, LinkedIn included, is committed to here. The rules below hold for any design.
-
-**Where and how it runs**
-- Each host passes the ARCHITECTURE §3.3 terms check and the robots.txt check (§14.4) first. Terms that forbid automation mean no filling on that host.
-- On the owner's machine, in a headed browser, one tab, one job at a time. Never in GitHub Actions.
-- The owner logs in by hand. Wingman never handles a password, a code or a session token.
-- Filling dependencies (Playwright and the like) sit in an optional dependency group, so the digest install and CI do not pull them.
-
-**Submit**
-- Wingman never clicks submit. It stops at the final screen; the owner reviews and submits.
-- The terminal then records one of `applied`, `skipped`, `pause` or `quit`, and nothing else.
-
-**Blockers (stop and alert)**
-- Triggers: a CAPTCHA; a login wall; a 2FA or "unusual activity" page; an unexpected modal, redirect or second tab; a required field with no answer.
-- Wingman stops, alerts the owner in the terminal, leaves the page as it is, and waits.
-- It never solves, bypasses or retries around a blocker. It continues only when the owner says so.
-
-**Answers**
-- **Needs your decision.** Questions about legal consent, EEO or demographic data, background checks and similar are never answered from the file and never typed.
-  - This applies from v1, to `job-digest answer` and the skill too.
-  - Such a question is never `MATCH`. It is shown as `UNSURE` with the note "needs your decision".
-  - The word list is a constant in the code, like the `choice` guard in §14.5.
-- **Trust.** An answer may carry an optional `trust` of `high`, `medium` or `low`.
-  - Only `high` may be typed without asking.
-  - `medium`, `low` and a missing `trust` ask first.
-- **Dry run first.** The default run reads the form, matches and writes a report, and types nothing. Typing needs an explicit `--live`.
-- **Unknown questions.** Wingman pauses on each one. The owner answers in the browser and presses ENTER in the terminal. The question goes to `unmatched.yaml`.
-
-**Limits and evidence**
-- A daily cap on filled applications, set in config.
-- Screenshots on error, DOM dumps and match traces (top three candidates, their scores, and the gap between the first two) are written only under `private/`, with a retention period.
-- Logs carry counts only (AGENTS rule 7).
-
-**Out of scope, always**
-- Solving CAPTCHAs.
-- Hiding browser automation flags or spoofing a fingerprint.
-- Attaching to the owner's everyday browser profile.
-
-### 14.7 Humanizer module (step 5)
-
-A separate module, `job_digest.wingman.humanizer`, so it can later move out of Wingman unchanged.
-
-- It is a pure timing policy. It imports no Playwright and nothing from the rest of `job_digest`; a test checks the import boundary. The caller applies the timings.
-- It decides: delay per keystroke, characters per burst, thinking pauses, an occasional typo that is backspaced and retyped, delay between fields, and delay between jobs.
-- It is seedable. Named profiles `careful`, `normal` and `fast` are versioned (for example `normal@v1`). The profile version and seed are stored with each job's private record, so a run can be replayed.
-- Starting values, to be tuned by use: keystroke delay log-normal with a median near 110 ms; bursts of 3 to 10 characters; thinking pauses on about 5% of bursts; typos on 1 to 2% of characters; 0.5 to 1.0 s between fields.
-- Its purpose is pacing and a typing rhythm the owner can follow while reviewing. It does not replace the terms check, the robots.txt check, blocker handling or the owner's submit (§14.6), and it is not used to hide automation. The 2 to 5 second request jitter in §14.4 is separate and stays in the collector.
-
-### 14.8 Deferred and rejected
-
-**Deferred (each needs a spec section first)**
-- **Embedding matching.** Only if `unmatched.yaml` shows real misses of the plain-text matcher. It would sit behind an optional dependency group, use a small local model (never SentenceTransformers, because of its size), and have thresholds tuned on a labelled set of the owner's questions.
-- **Dashboard.** A local Streamlit dashboard for editing answers, triaging `unmatched.yaml` and viewing runs. Until then answers are edited in the YAML file.
-- **Persistent login profile** for the fill stage.
-- **Which sites to fill first**, including LinkedIn Easy Apply (§14.6).
-- **Tailored text, tracking, job choice** (steps 2 to 4 in §14.1).
-- **Comment-safe YAML writes** (`ruamel.yaml`), only if Wingman starts editing the answers file.
-
-**Rejected**
-- A GitHub repository as storage for answers, logs or screenshots (AGENTS rule 5).
-- Cloud-hosted or headless browsers.
-- Queue and state files for applications; step 3 uses the database.
-- Mouse-path "stealth", automation-flag hiding and attaching to the real browser profile (§14.6).
-- A command named `submit`; the owner submits in the browser.
-
-**Repository.** Wingman stays in this repository for now. It is a subpackage with optional dependency groups, the answers file is plain YAML, and the humanizer has an import boundary (§14.7), so a split is cheap. A split is considered only if site-specific filling or a larger humanizer is built.

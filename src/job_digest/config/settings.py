@@ -34,7 +34,6 @@ class Settings(BaseModel):
     recent_days: int = 7
     max_age_days: int = 30
     top_n: int = 10
-    retention_days: int = 90
     db: DBSettings = Field(default_factory=DBSettings)
     alerts: AlertsSettings = Field(default_factory=AlertsSettings)
 
@@ -77,7 +76,6 @@ class Settings(BaseModel):
         settings.recent_days = int(os.getenv("JOB_DIGEST_RECENT_DAYS", "7"))
         settings.max_age_days = int(os.getenv("JOB_DIGEST_MAX_AGE_DAYS", "30"))
         settings.top_n = int(os.getenv("JOB_DIGEST_TOP_N", "10"))
-        settings.retention_days = int(os.getenv("JOB_DIGEST_RETENTION_DAYS", "90"))
         settings.db.warmup_on_start = (
             os.getenv("JOB_DIGEST_DB_WARMUP_ON_START", "false").lower() == "true"
         )

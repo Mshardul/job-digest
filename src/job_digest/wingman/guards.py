@@ -1,4 +1,4 @@
-"""Guards for the question collector (SPEC §14.4). No network code lives here."""
+"""Guards for the question collector. No network code lives here."""
 
 from __future__ import annotations
 
@@ -8,11 +8,10 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
 # Never fetched, even if someone adds it to the allowlist: its terms forbid
-# automated tools and its robots.txt disallows /apply (SPEC §4).
+# automated tools and its robots.txt disallows /apply.
 DENIED_HOSTS: frozenset[str] = frozenset({"himalayas.app"})
 
-# A host joins this set only after the ARCHITECTURE §3.3 terms check, recorded
-# in SPEC §14.4. Empty until the first source adapter is added.
+# A host joins this set only after a terms check.
 ALLOWED_HOSTS: frozenset[str] = frozenset()
 
 JITTER_MIN_SECONDS = 2.0

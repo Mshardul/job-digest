@@ -1,7 +1,7 @@
 """Pre-commit hook: refuse to commit private files, even with `git add -f`.
 
 Receives the staged file paths as arguments and exits non-zero, naming each
-offending path, if any of them is a private file (see docs/SECURITY.md).
+offending path, if any of them is a private file.
 """
 
 from __future__ import annotations

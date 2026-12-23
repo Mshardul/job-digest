@@ -1,4 +1,4 @@
-"""Export picked and rejected jobs to CSV so the scoring can be judged (SPEC §12)."""
+"""Export picked and rejected jobs to CSV so the scoring can be judged."""
 
 from __future__ import annotations
 

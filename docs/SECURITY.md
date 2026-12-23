@@ -1,3 +1,10 @@
+---
+role: truth
+created: 2026-11-16
+last_updated: 2026-12-23
+note: Privacy and security guards. Every guard listed here is in place.
+---
+
 # Job Digest — Privacy and Security
 
 Job Digest lives in a public repository, and workflow logs on a public repository are public. Privacy is therefore enforced by guards at every layer, not by care alone.
@@ -33,14 +40,12 @@ Agents working in this repository must not read private files.
 ### 2.2 CI (every push and pull request)
 
 - **gitleaks** over the full git history.
-- **zizmor** audits workflow files for over-broad permissions and unsafe triggers.
-- **pip-audit** checks dependencies for known vulnerabilities.
-- **CodeQL** code scanning (free for public repositories).
+- The same **pre-commit hooks** as locally, over every file (§2.1).
 
 ### 2.3 GitHub repository settings
 
 - Secret scanning with **push protection**, which rejects pushes containing known secret formats.
-- **Dependabot** for dependency and Actions updates.
+- **Dependabot** alerts and security updates.
 - Default workflow token permissions set to read-only; each workflow requests only what it needs.
 - Pull requests from forks never receive secrets.
 - Third-party Actions pinned to full commit SHAs.

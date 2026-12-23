@@ -5,7 +5,7 @@ description: Use when the owner wants help answering a job application form. Mat
 
 # Wingman
 
-Reads only `private/answers.yaml` (format: docs/SPEC.md §14.3). Never reads `.env`, `profile.yaml` or the database. Does nothing in CI.
+Reads only `private/answers.yaml` (format: docs/WINGMAN.md). Never reads `.env`, `profile.yaml` or the database. Does nothing in CI.
 
 1. The owner pastes the form's questions as text, or a screenshot they took. Never fetch a URL.
 2. For each question, find the entry whose `question` or `variants` mean the same thing. If the owner names a profile and the entry has a `profiles` override for it, use that answer; otherwise use `answer`.

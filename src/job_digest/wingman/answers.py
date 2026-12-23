@@ -1,6 +1,6 @@
 """The answers bank: prepared answers to common application-form questions.
 
-The file lives in the gitignored ``private/`` folder (SPEC §14.3). Errors name
+The file lives in the gitignored ``private/`` folder. Errors name
 the entry and the field, never the answer text.
 """
 

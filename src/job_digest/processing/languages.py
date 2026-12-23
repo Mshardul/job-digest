@@ -1,4 +1,4 @@
-"""Detect programming languages named in a job (SPEC §7.5)."""
+"""Detect programming languages named in a job."""
 
 from __future__ import annotations
 

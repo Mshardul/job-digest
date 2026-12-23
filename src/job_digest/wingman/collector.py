@@ -1,4 +1,4 @@
-"""Collect the questions on one application form (SPEC §14.4).
+"""Collect the questions on one application form.
 
 The browser only fetches HTML. Parsing is a pure function per source, so tests
 use fixture HTML and never launch a browser.

@@ -331,6 +331,6 @@ def validate_profile() -> tuple[list[str], list[str]]:
         if profile.min_fit <= profile.scoring.skills_fit:
             warnings.append(
                 f"{profile.id}: min_fit is at or below scoring.skills_fit; "
-                "skills alone could qualify (SPEC §6.1)."
+                "skills alone could qualify."
             )
     return [], warnings

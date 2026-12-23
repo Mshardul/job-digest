@@ -20,7 +20,6 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.recent_days == 7
     assert settings.max_age_days == 30
     assert settings.top_n == 10
-    assert settings.retention_days == 90
     assert settings.db.warmup_on_start is False
     assert settings.alerts.enabled is True
 
@@ -53,7 +52,6 @@ def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JOB_DIGEST_RECENT_DAYS", "14")
     monkeypatch.setenv("JOB_DIGEST_MAX_AGE_DAYS", "60")
     monkeypatch.setenv("JOB_DIGEST_TOP_N", "20")
-    monkeypatch.setenv("JOB_DIGEST_RETENTION_DAYS", "180")
     monkeypatch.setenv("JOB_DIGEST_DB_WARMUP_ON_START", "true")
     monkeypatch.setenv("JOB_DIGEST_ALERTS_ENABLED", "false")
 
@@ -63,7 +61,6 @@ def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.recent_days == 14
     assert settings.max_age_days == 60
     assert settings.top_n == 20
-    assert settings.retention_days == 180
     assert settings.db.warmup_on_start is True
     assert settings.alerts.enabled is False
 

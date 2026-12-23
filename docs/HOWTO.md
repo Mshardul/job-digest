@@ -1,3 +1,10 @@
+---
+role: truth
+created: 2026-11-16
+last_updated: 2026-12-23
+note: Task-oriented steps for running your own copy.
+---
+
 # Job Digest — How-to Guide
 
 Practical, task-oriented steps for running and maintaining your own Job Digest. For what the app does see [SPEC.md](SPEC.md), for how it fits together see [HLD.md](HLD.md) and [ARCHITECTURE.md](ARCHITECTURE.md), and for the privacy guards see [SECURITY.md](SECURITY.md).
@@ -10,7 +17,6 @@ Practical, task-oriented steps for running and maintaining your own Job Digest. 
 5. [Use Wingman](#5-use-wingman)
 6. [Stay up to date](#6-stay-up-to-date)
 7. [Troubleshooting](#7-troubleshooting)
-8. [Planned sections](#planned-sections)
 
 ---
 
@@ -106,7 +112,7 @@ Both files are private and git ignores them. Do not paste either into a chat, an
 | `exclude` | Role types, levels and title languages you never want |
 | `min_fit` | Lowest role-plus-skills fit a job needs (0 to 80) |
 
-Under `profiles:` each search has an `id`, a `name` (it tags the email subject), a `profile_version`, `role_tiers` (titles with points) and `skills` (with weights). A single search is a list of one. Set `enabled: false` on any search you are not ready to send. The comments in `profile.example.yaml` explain every field, and SPEC §2.5 holds the exact rules.
+Under `profiles:` each search has an `id`, a `name` (it tags the email subject), a `profile_version`, `role_tiers` (titles with points) and `skills` (with weights). A single search is a list of one. Set `enabled: false` on any search you are not ready to send. The comments in `profile.example.yaml` explain every field, and SPEC §2.4 holds the exact rules.
 
 Keep a copy of `profile.yaml` somewhere safe. A GitHub secret cannot be read back once saved.
 
@@ -169,7 +175,7 @@ Expected: the run finishes green, and the log shows counts only, never job title
 
 - Enable profiles one at a time (`enabled: true`), updating the secret each time, so a noisy search does not flood the inbox.
 - The schedule is `15 2 * * *` (02:15 UTC) in `.github/workflows/digest.yml`. Edit that one line to change the time. GitHub may start a scheduled run a little late.
-- GitHub disables schedules on public repositories after 60 days without repository activity. A keepalive workflow is planned but not built yet. Until it exists, re-enable the schedule in the **Actions** tab if emails stop, or push any small change.
+- GitHub disables schedules on public repositories after 60 days without repository activity. There is no keepalive workflow. If emails stop, re-enable the schedule in the **Actions** tab, or push any small change.
 
 You are done. The next sections cover tuning and upkeep.
 
@@ -229,7 +235,7 @@ Expect `true`, every status `enabled`, and `"default_workflow_permissions":"read
 
 ## Daily digest workflow
 
-After secrets are set, open **Actions → digest → Run workflow**. The scheduled run is `15 2 * * *` (02:15 UTC). Logs must show counts only. Each run validates the profile, applies database migrations, fetches, evaluates every enabled profile and sends one email each (SPEC §3). A source or profile that fails does not stop the others, but the run then ends red so GitHub flags it.
+After secrets are set, open **Actions → digest → Run workflow** to run it by hand. Logs must show counts only. What each run does is in SPEC §3. A source or profile that fails does not stop the others, but the run then ends red so GitHub flags it.
 
 ---
 
@@ -243,13 +249,15 @@ Do this locally, never in Actions: the commands print job content, so they refus
 4. Bump that profile's `profile_version`, then `make preview PROFILE=<id>` to re-score stored jobs without fetching.
 5. Repeat until the list looks right. Then update the `JOB_DIGEST_PROFILE` secret with the new file.
 
+To see why one job scored as it did, run `uv run job-digest explain <job id or URL>`. To see the counts of recent runs, run `uv run job-digest funnel`. Both are local only.
+
 Signs to look for: many jobs excluded as `role` means your tiers are too narrow; an empty email with plenty of fetched jobs usually means `min_fit` is too high.
 
 ---
 
 ## 5. Use Wingman
 
-Wingman answers application-form questions from your own handbook of prepared answers (SPEC §14). It runs on your machine, never in Actions, and the main command uses no AI and no network.
+Wingman answers application-form questions from your own handbook of prepared answers (WINGMAN.md). It runs on your machine, never in Actions, and the main command uses no AI and no network.
 
 1. `mkdir -p private && cp private.example/answers.example.yaml private/answers.yaml`.
 2. Replace every sample answer with your own. The folder `private/` is git ignored and blocked by the pre-commit hook. In the YAML, put quotes around any wording that contains a `?` inside `[...]`, for example `variants: ["When can you start?"]`.
@@ -273,13 +281,23 @@ Wingman answers application-form questions from your own handbook of prepared an
 
 Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds and the list of yes/no-flipping words are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
 
-**Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` has no source adapter yet, so it refuses every site.
+**Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` refuses any host that is not on its allowlist.
 
 ---
 
 ## 6. Stay up to date
 
 Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically at the start of every run. If a release changes the profile format, update your local `profile.yaml`, run `make validate`, then update the `JOB_DIGEST_PROFILE` secret.
+
+### Check the database size
+
+Run this in the Neon SQL editor now and then. It prints table names, row estimates and sizes only. Add the numbers to [BENCHMARKS.md](BENCHMARKS.md) so growth can be compared over time.
+
+```sql
+select relname, n_live_tup as approx_rows,
+       pg_size_pretty(pg_total_relation_size(relid)) as total_size
+from pg_stat_user_tables order by pg_total_relation_size(relid) desc;
+```
 
 ---
 
@@ -298,10 +316,3 @@ Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fo
 | Pre-commit blocks a commit with "Blocked private file" | A private file such as `.env`, `profile.yaml` or something in `private/` was staged | Unstage it with `git restore --staged <file>` |
 | Emails are noisy or empty | `min_fit` or the role tiers need tuning | See [Tune a profile](#4-tune-a-profile) |
 | Your profile change has no effect in the daily run | The secret still holds the old file | Update `JOB_DIGEST_PROFILE` |
-
----
-
-## Planned sections
-
-- Add a source, notifier or renderer (today: ARCHITECTURE §3.2 and §3.3).
-- Read a stored score breakdown with `uv run job-digest explain <job id or URL>`, and recent run counts with `uv run job-digest funnel`. Both are local only.

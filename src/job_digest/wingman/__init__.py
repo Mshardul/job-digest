@@ -1,1 +1,1 @@
-"""Wingman: private answers bank and guarded question collector (SPEC §14)."""
+"""Wingman: private answers bank and guarded question collector."""

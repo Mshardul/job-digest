@@ -1,12 +1,19 @@
+---
+role: truth
+created: 2026-12-20
+last_updated: 2026-12-23
+note: Diagrams only. If a diagram disagrees with SPEC, SPEC wins.
+---
+
 # Job Digest — High-Level Design
 
 One-page-per-question diagrams of what Job Digest does, where data goes, and where the owner acts. This file shows the shape; the detail lives in [SPEC.md](SPEC.md) (what it does), [ARCHITECTURE.md](ARCHITECTURE.md) (how it is built) and [SECURITY.md](SECURITY.md) (privacy). **If a diagram disagrees with the spec, the spec wins.**
 
 All diagrams are Mermaid, so GitHub renders them. They are neutral: no real profile, address or listing appears here.
 
-**Legend.** Solid boxes and arrows are built. Dashed boxes and arrows are planned or not built yet. Status as of 2026-12-22; the table in §9 lists what is built.
+**Legend.** Dashed arrows are optional paths or failure paths.
 
-Contents: [1 System context](#1-system-context) · [2 Daily run](#2-daily-run) · [3 Fetch and fan-out](#3-fetch-and-fan-out) · [4 Per-profile evaluation](#4-per-profile-evaluation) · [5 Data model](#5-data-model) · [6 Where you act](#6-where-you-act) · [7 Privacy boundary](#7-privacy-boundary) · [8 Wingman](#8-wingman) · [9 What is built](#9-what-is-built)
+Contents: [1 System context](#1-system-context) · [2 Daily run](#2-daily-run) · [3 Fetch and fan-out](#3-fetch-and-fan-out) · [4 Per-profile evaluation](#4-per-profile-evaluation) · [5 Data model](#5-data-model) · [6 Where you act](#6-where-you-act) · [7 Privacy boundary](#7-privacy-boundary) · [8 Wingman](#8-wingman)
 
 ---
 
@@ -44,7 +51,7 @@ flowchart LR
     secrets --> actions
     actions -->|"fetch"| him
     actions -->|"fetch"| wwr
-    actions -.->|"planned"| other
+    actions -->|"fetch"| other
     actions <-->|"store and read"| db
     actions -->|"one email per enabled profile"| smtp
     smtp --> inbox
@@ -53,8 +60,6 @@ flowchart LR
     files --> cli
     cli <-->|"same database"| db
 
-    classDef planned stroke-dasharray: 5 5,color:#666
-    class other planned
 ```
 
 ## 2. Daily run
@@ -118,11 +123,11 @@ flowchart TD
     cand["Candidates:<br/>linked jobs posted in the last 30 days"] --> g0
 
     subgraph gates["Hard gates, in order"]
-        g0["remote"]:::planned --> g1["region eligible or unknown"]
+        g0["remote"] --> g1["region eligible or unknown"]
         g1 --> g2["title matches a role tier"]
         g2 --> g3["no excluded role, level<br/>or title language"]
         g3 --> g4["posted within max_age_days"]
-        g4 --> g5["not closed"]:::planned
+        g4 --> g5["not closed"]
         g5 --> g6["never sent to this profile"]
     end
 
@@ -135,11 +140,9 @@ flowchart TD
     select --> top["Sort by score, newer wins ties,<br/>take the top 10"]
     top --> email["Render and send one email"]
     email --> sent["status sent,<br/>sent_history written after SMTP accepts"]
-
-    classDef planned stroke-dasharray: 5 5,color:#666
 ```
 
-`fit` (role, skills, minus the other-language penalty) decides whether a job qualifies; `score` is `fit` plus completeness and ranks the qualifying jobs (SPEC §7). The remote gate waits until a source can return non-remote jobs; the closed gate waits for `complete_feed` sources.
+`fit` (role, skills, minus the other-language penalty) decides whether a job qualifies; `score` is `fit` plus completeness and ranks the qualifying jobs (SPEC §7). The closed gate applies only to sources with `complete_feed` (SPEC §5.5).
 
 ## 5. Data model
 
@@ -229,8 +232,6 @@ flowchart TD
     s3 --> t1
     t3 -->|"enable profiles one at a time"| d1
     d2 -.->|"wingman skill<br/>matches your prepared answers"| d3
-
-    classDef planned stroke-dasharray: 5 5,color:#666
 ```
 
 Never automated: profile edits, enabling a profile, submitting an application.
@@ -266,7 +267,7 @@ flowchart LR
 
 ## 8. Wingman
 
-Step 1 of Wingman (SPEC §14). It is separate from the daily run: it never runs in Actions and never touches the database. Later steps are dashed.
+How Wingman answers application questions (WINGMAN.md). It is separate from the daily run: it never runs in Actions and never touches the database.
 
 ```mermaid
 flowchart TD
@@ -285,27 +286,6 @@ flowchart TD
         guards -->|"labels and field types only"| qs[("private/questions/source.yaml")]
     end
     qs -->|"owner writes answers"| answers
-
-    skill -.-> fill["Later: Wingman fills the form,<br/>stops at blockers, owner submits"]:::planned
-    skill -.-> s2["Step 2: tailored text per job"]:::planned
-    skill -.-> s3["Step 3: track applications"]:::planned
-    skill -.-> s4["Step 4: choose which jobs to apply to"]:::planned
-
-    classDef planned stroke-dasharray: 5 5,color:#666
 ```
 
-The collector has no source adapter yet, so its allowlist is empty and it refuses every site until the first adapter passes the terms check (ARCHITECTURE §3.3).
-
-## 9. What is built
-
-| Area | Built | Planned |
-|---|---|---|
-| Sources | Himalayas, We Work Remotely | Jobicy, RemoteOK |
-| Gates | region, role, excluded role, level and title language, too old, already sent | remote, closed |
-| Scoring | role fit, skills fit, completeness, other-language penalty | |
-| Storage | five tables on SQLite and Postgres, Alembic migrations | retention (strip old descriptions), closed-job detection |
-| Delivery | SMTP, compact email per profile | operator alerts, Resend, Outlook |
-| Workflows | `ci.yml`, `digest.yml` | `keepalive.yml`, `codeql.yml` |
-| Wingman | answers model and example file, `job-digest answer` matcher, optional skill, collector driver and guards | first source adapter, steps 2 to 4, form filling and its humanizer module |
-
-Update this table and the dashed parts of the diagrams when a planned item lands.
+The collector refuses any host not on its allowlist. A host joins only after the terms check (ARCHITECTURE §3.3).

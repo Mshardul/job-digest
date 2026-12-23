@@ -33,7 +33,7 @@ dev = [
   "pyyaml>=6",
   "types-PyYAML>=6",
 ]
-# Only for Wingman's question collector (SPEC §14.4). Install with
+# Only for Wingman's question collector. Install with
 # `uv sync --group collect`; CI and the daily digest do not need it.
 collect = [
   "playwright>=1.45",

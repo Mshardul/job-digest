@@ -248,7 +248,6 @@ def test_min_fit_at_or_below_skills_fit_warns(
     assert any(
         "backend-lead" in w and "skills alone could qualify" in w for w in warnings
     )
-    assert any("§6.1" in w or "6.1" in w for w in warnings)
 
 
 def test_invalid_timezone_fails_validation(monkeypatch: pytest.MonkeyPatch) -> None:

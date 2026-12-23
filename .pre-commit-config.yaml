@@ -1,4 +1,4 @@
-# Privacy and hygiene guards; see docs/SECURITY.md.
+# Privacy and hygiene guards.
 # Install once after cloning:  pre-commit install
 repos:
   - repo: https://github.com/gitleaks/gitleaks
@@ -24,4 +24,11 @@ repos:
         entry: python3 scripts/block_private_files.py
         language: system
         # Receives every staged path, so it still fires after `git add -f`.
+        pass_filenames: true
+
+      - id: check-docs
+        name: check document metadata and the decisions log
+        entry: python3 scripts/check_docs.py
+        language: system
+        types: [markdown]
         pass_filenames: true

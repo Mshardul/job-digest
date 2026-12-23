@@ -1,4 +1,4 @@
-"""Plain-text views of stored score breakdowns and run funnels (SPEC §12).
+"""Plain-text views of stored score breakdowns and run funnels.
 
 These print job content, so the commands that use them refuse to run in
 GitHub Actions.

@@ -1,4 +1,4 @@
-"""Skip a job that another source already covers (SPEC §5.4)."""
+"""Skip a job that another source already covers."""
 
 from __future__ import annotations
 

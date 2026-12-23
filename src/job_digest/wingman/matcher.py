@@ -1,4 +1,4 @@
-"""Match form questions to the answers file with plain text matching (SPEC §14.5).
+"""Match form questions to the answers file with plain text matching.
 
 No model and no network. A wrong confident answer is worse than "I don't know",
 so anything doubtful comes back ``unsure`` and prints no answer.
