@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.orm import Session
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
@@ -491,90 +492,108 @@ class SQLAlchemyStore:
             ).scalars()
             return set(rows)
 
-    def sent_rows(self, user_id: str) -> list[SentRow]:
-        with session_scope(self._engine) as session:  # type: Session
-            sent = session.execute(
-                select(SentHistoryTable, JobTable)
-                .join(JobTable, JobTable.id == SentHistoryTable.job_id)
-                .where(SentHistoryTable.user_id == user_id)
-                .order_by(SentHistoryTable.sent_at.desc(), JobTable.id.desc())
-            ).all()
-            # A subquery, not an id list, which would outgrow the parameter limit.
-            sent_ids = select(SentHistoryTable.job_id).where(
-                SentHistoryTable.user_id == user_id
+    def sent_rows(self, user_id: str, job_id: int | None = None) -> list[SentRow]:
+        sent, job = SentHistoryTable, JobTable
+        evaluation, verdict, state = (
+            JobEvaluationTable,
+            JobVerdictTable,
+            JobStatusTable,
+        )
+        history = JobStatusHistoryTable
+        # The latest application wins.
+        applied_at = (
+            select(history.changed_at)
+            .where(
+                history.user_id == sent.user_id,
+                history.job_id == sent.job_id,
+                history.status == "applied",
             )
-            evaluations = {
-                (row.profile_id, row.job_id): row
-                for row in session.execute(
-                    select(JobEvaluationTable).where(
-                        JobEvaluationTable.user_id == user_id,
-                        JobEvaluationTable.job_id.in_(sent_ids),
-                    )
-                ).scalars()
-            }
-            verdicts = {
-                (row.profile_id, row.job_id): row.verdict
-                for row in session.execute(
-                    select(JobVerdictTable).where(JobVerdictTable.user_id == user_id)
-                ).scalars()
-            }
-            tracked = {
-                row.job_id: row
-                for row in session.execute(
-                    select(JobStatusTable).where(JobStatusTable.user_id == user_id)
-                ).scalars()
-            }
-            # Oldest first, so the latest application wins.
-            applied = {
-                row.job_id: self._ensure_utc(row.changed_at)
-                for row in session.execute(
-                    select(JobStatusHistoryTable)
-                    .where(
-                        JobStatusHistoryTable.user_id == user_id,
-                        JobStatusHistoryTable.status == "applied",
-                    )
-                    .order_by(JobStatusHistoryTable.id)
-                ).scalars()
-            }
-            rows: list[SentRow] = []
-            for record, job in sent:
-                key = (record.profile_id, record.job_id)
-                evaluation = evaluations.get(key)
-                # Older runs overwrote sent jobs with an empty, zero evaluation.
-                if evaluation is not None and not evaluation.score_breakdown:
-                    evaluation = None
-                state = tracked.get(record.job_id)
-                rows.append(
-                    SentRow.model_validate(
-                        {
-                            "user_id": user_id,
-                            "profile_id": record.profile_id,
-                            "job_id": record.job_id,
-                            "sent_at": self._ensure_utc(record.sent_at),
-                            "title": job.title,
-                            "company": job.company,
-                            "apply_url": job.apply_url,
-                            "score": evaluation.score if evaluation else None,
-                            "matched_tier": (
-                                evaluation.score_breakdown.get("matched_tier")
-                                if evaluation
-                                else None
-                            ),
-                            "skills": [
-                                str(item["name"])
-                                for item in (
-                                    evaluation.matched_skills if evaluation else []
-                                )
-                                if item.get("name")
-                            ],
-                            "verdict": verdicts.get(key),
-                            "status": state.status if state else "new",
-                            "note": state.note if state else "",
-                            "applied_at": applied.get(record.job_id),
-                        }
-                    )
-                )
-            return rows
+            .order_by(history.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        # One query, and only the job columns a row shows: a hosted database
+        # makes every round trip and every description cost time.
+        query = (
+            select(
+                sent.profile_id,
+                sent.job_id,
+                sent.sent_at,
+                job.title,
+                job.company,
+                job.apply_url,
+                evaluation,
+                verdict.verdict,
+                state.status,
+                state.note,
+                applied_at.label("applied_at"),
+            )
+            .join(job, job.id == sent.job_id)
+            .outerjoin(
+                evaluation,
+                and_(
+                    evaluation.user_id == sent.user_id,
+                    evaluation.profile_id == sent.profile_id,
+                    evaluation.job_id == sent.job_id,
+                ),
+            )
+            .outerjoin(
+                verdict,
+                and_(
+                    verdict.user_id == sent.user_id,
+                    verdict.profile_id == sent.profile_id,
+                    verdict.job_id == sent.job_id,
+                ),
+            )
+            .outerjoin(
+                state,
+                and_(state.user_id == sent.user_id, state.job_id == sent.job_id),
+            )
+            .where(sent.user_id == user_id)
+            .order_by(sent.sent_at.desc(), job.id.desc())
+        )
+        if job_id is not None:
+            query = query.where(sent.job_id == job_id)
+        with session_scope(self._engine) as session:  # type: Session
+            return [self._sent_row(user_id, row) for row in session.execute(query)]
+
+    def _sent_row(self, user_id: str, row: Any) -> SentRow:
+        evaluation: JobEvaluationTable | None = row.JobEvaluationTable
+        # Older runs overwrote sent jobs with an empty, zero evaluation.
+        if evaluation is not None and not evaluation.score_breakdown:
+            evaluation = None
+        values: dict[str, Any] = {
+            "user_id": user_id,
+            "profile_id": row.profile_id,
+            "job_id": row.job_id,
+            "sent_at": self._ensure_utc(row.sent_at),
+            "title": row.title,
+            "company": row.company,
+            "apply_url": row.apply_url,
+            "score": None,
+            "matched_tier": None,
+            "skills": [],
+            "verdict": row.verdict,
+            "status": row.status or "new",
+            "note": row.note or "",
+            "applied_at": (
+                self._ensure_utc(row.applied_at) if row.applied_at else None
+            ),
+        }
+        if evaluation is not None:
+            values.update(
+                score=evaluation.score,
+                matched_tier=evaluation.score_breakdown.get("matched_tier"),
+                skills=[
+                    str(item["name"])
+                    for item in evaluation.matched_skills
+                    if item.get("name")
+                ],
+                breakdown=evaluation.score_breakdown,
+                profile_version=evaluation.profile_version,
+                evaluated_at=self._ensure_utc(evaluation.evaluated_at),
+            )
+        return SentRow.model_validate(values)
 
     def set_verdict(
         self,
@@ -584,24 +603,44 @@ class SQLAlchemyStore:
         verdict: Verdict | None,
         at: datetime,
     ) -> None:
+        self.set_verdicts([(user_id, profile_id, job_id)], verdict, at)
+
+    def set_verdicts(
+        self,
+        keys: Sequence[tuple[str, str, int]],
+        verdict: Verdict | None,
+        at: datetime,
+    ) -> None:
         with session_scope(self._engine) as session:  # type: Session
-            row = session.get(JobVerdictTable, (user_id, profile_id, job_id))
-            if verdict is None:
-                if row:
-                    session.delete(row)
-            elif row:
-                row.verdict = verdict
-                row.updated_at = at
-            else:
-                session.add(
-                    JobVerdictTable(
-                        user_id=user_id,
-                        profile_id=profile_id,
-                        job_id=job_id,
-                        verdict=verdict,
-                        updated_at=at,
-                    )
+            for key in keys:
+                self._judge(session, *key, verdict, at)
+
+    def _judge(
+        self,
+        session: Session,
+        user_id: str,
+        profile_id: str,
+        job_id: int,
+        verdict: Verdict | None,
+        at: datetime,
+    ) -> None:
+        row = session.get(JobVerdictTable, (user_id, profile_id, job_id))
+        if verdict is None:
+            if row:
+                session.delete(row)
+        elif row:
+            row.verdict = verdict
+            row.updated_at = at
+        else:
+            session.add(
+                JobVerdictTable(
+                    user_id=user_id,
+                    profile_id=profile_id,
+                    job_id=job_id,
+                    verdict=verdict,
+                    updated_at=at,
                 )
+            )
 
     def set_tracking(
         self,
@@ -612,34 +651,52 @@ class SQLAlchemyStore:
         at: datetime,
     ) -> None:
         with session_scope(self._engine) as session:  # type: Session
-            row = session.get(JobStatusTable, (user_id, job_id))
-            previous = row.status if row else "new"
-            status = status or cast(TrackStatus, previous)
-            if note is None:
-                note = row.note if row else ""
-            if row:
-                row.status = status
-                row.note = note
-                row.updated_at = at
-            else:
-                session.add(
-                    JobStatusTable(
-                        user_id=user_id,
-                        job_id=job_id,
-                        status=status,
-                        note=note,
-                        updated_at=at,
-                    )
+            self._track(session, user_id, job_id, status, note, at)
+
+    def set_statuses(
+        self, jobs: Sequence[tuple[str, int]], status: TrackStatus, at: datetime
+    ) -> None:
+        with session_scope(self._engine) as session:  # type: Session
+            for user_id, job_id in jobs:
+                self._track(session, user_id, job_id, status, None, at)
+
+    def _track(
+        self,
+        session: Session,
+        user_id: str,
+        job_id: int,
+        status: TrackStatus | None,
+        note: str | None,
+        at: datetime,
+    ) -> None:
+        row = session.get(JobStatusTable, (user_id, job_id))
+        previous = row.status if row else "new"
+        status = status or cast(TrackStatus, previous)
+        if note is None:
+            note = row.note if row else ""
+        if row:
+            row.status = status
+            row.note = note
+            row.updated_at = at
+        else:
+            session.add(
+                JobStatusTable(
+                    user_id=user_id,
+                    job_id=job_id,
+                    status=status,
+                    note=note,
+                    updated_at=at,
                 )
-            if status != previous:
-                session.add(
-                    JobStatusHistoryTable(
-                        user_id=user_id,
-                        job_id=job_id,
-                        status=status,
-                        changed_at=at,
-                    )
+            )
+        if status != previous:
+            session.add(
+                JobStatusHistoryTable(
+                    user_id=user_id,
+                    job_id=job_id,
+                    status=status,
+                    changed_at=at,
                 )
+            )
 
     def start_run(self) -> RunRecord:
         with session_scope(self._engine) as session:  # type: Session

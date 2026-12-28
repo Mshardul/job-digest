@@ -29,6 +29,10 @@ Agents working in this repository must not read private files.
 - If a command needs a credential, name the environment variable and stop. The user sets it locally or in GitHub Secrets.
 - Do not run `cat`, `less`, `grep`, or editor reads against `.env` or `profile.yaml`, even to "check" that a value was updated.
 
+## 1.2 The local page
+
+`job-digest web` writes under `private/` only: the review list, and `answers.yaml` with its backup when the owner presses Save or Approve. Answer text is never logged or put in an error message.
+
 ## 2. Guards
 
 ### 2.1 Pre-commit (local, before every commit)
@@ -58,7 +62,7 @@ Agents working in this repository must not read private files.
 - **Content commands refuse in Actions:** `dry-run` and any other command that prints job content detect GitHub Actions (`GITHUB_ACTIONS=true`) and exit with an error. A local `run` may list source job ids that failed to store; in Actions `run` prints only the failure count.
 - **Validate output in Actions:** `validate-profile` prints only generic success or failure plus warning and error counts. It does not print profile ids, names, or other profile detail.
 - **Startup failures:** a failed migration or database connection logs the exception class only and exits 1. The connection string is never printed.
-- **Local pages (Wingman, job tracker):** each server listens on `127.0.0.1` only, checks the `Host` header and requires a per-run token, so other web pages cannot read the answers or the tracked jobs.
+- **Local app (`web`):** the server listens on `127.0.0.1` only, checks the `Host` header and requires a per-run token, so other web pages cannot read the answers or the tracked jobs.
 - **Leak test:** a test runs the pipeline on fixtures with sample profiles and fails the build if any profile value or address appears in captured log output.
 
 ## 3. Fork owners

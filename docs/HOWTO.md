@@ -258,7 +258,7 @@ Do this locally, never in Actions: the commands print job content, so they refus
 
 To see why one job scored as it did, run `make explain JOB='<job id or URL>'` (keep the quotes: a URL with `&` breaks without them). To see the counts of recent runs, run `make funnel`. To list likely duplicate stored jobs, run `make dupes`, or `make dupes DAYS=60` for a longer window. All three are local only.
 
-**Mark the jobs you were sent.** `make tracker` prints a link to a page listing every emailed job: mark each good or bad, set where the application stands and add a note. `make feedback` then counts your good and bad marks by score band, role tier and skill, to guide step 3. Run `tracker` once before the first `feedback`, as it creates the tables. The tracker updates the database schema when it starts, so with your real database, first run it only after that change is on `main`; otherwise the scheduled run fails.
+**Mark the jobs you were sent.** `make web` prints a link to open; the Jobs tab lists every emailed job: mark each good or bad, set where the application stands and add a note. `make feedback` then counts your good and bad marks by score band, role tier and skill, to guide step 3. Open the Jobs tab once before the first `feedback`, as that creates the tables. Opening it updates the database schema, so with your real database, first open it only after that change is on `main`; otherwise the scheduled run fails.
 
 Signs to look for: many jobs excluded as `role` means your tiers are too narrow; an empty email with plenty of fetched jobs usually means `min_fit` is too high.
 
@@ -285,12 +285,12 @@ Wingman answers application-form questions from your own handbook of prepared an
    | `UNSURE` | Similar to something stored, but not enough. No answer is printed; the closest wording is shown |
    | `NO MATCH` | Nothing close |
 
-4. Answer the `UNSURE` and `NO MATCH` questions by hand. Each one is also saved, wording only, in `private/unmatched.yaml`. When you have time, add them (and their answers) to `private/answers.yaml`, and the same questions will match next time. Delete `unmatched.yaml` entries as you go.
+4. Answer the `UNSURE` and `NO MATCH` questions by hand. Each one is also saved, wording only, in `private/unmatched.yaml`. When you have time, add them (and their answers) to `private/answers.yaml`, and the same questions will match next time. Delete `unmatched.yaml` entries as you go. The web app's New questions tab lists the same questions and can save them for you.
 5. You fill the form and submit it yourself. Wingman never does.
 
 Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
 
-**Web page.** `make wingman` prints a link to open. Paste either questions, one per line, or the form's HTML: in the browser's developer tools, right-click the element that holds the form, then Copy, then Copy outerHTML. For a form in several steps, do this once per step. Ticked and crossed matches appear under Feedback lists; use Copy for AI to hand them to an agent that updates your answers file.
+**Web page.** `make web` prints a link to open. On the Answer form tab, paste either questions, one per line, or the form's HTML, then press Find answers. To get the HTML: in the browser's developer tools, right-click the element that holds the form, then Copy, then Copy outerHTML. For a form in several steps, do this once per step. Press Save in the right panel to keep an answer in `private/answers.yaml`. Close matches wait under Match feedback for Approve or Reject, and questions with no answer yet under New questions. The previous file is kept as `private/answers.yaml.bak`.
 
 **Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` refuses any host that is not on its allowlist.
 
@@ -298,7 +298,7 @@ Matching is by wording, so a rewording you have not stored comes back `UNSURE`. 
 
 ## 6. Stay up to date
 
-Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically when `run`, `fetch`, `send` or `tracker` starts; `preview` only checks, so run `make preview-fresh` after an upgrade. If a release changes the profile format, update your local `profile.yaml`, run `make push-profile`.
+Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically when `run`, `fetch` or `send` starts, or when the Jobs tab of `web` is first opened; `preview` only checks, so run `make preview-fresh` after an upgrade. If a release changes the profile format, update your local `profile.yaml`, run `make push-profile`.
 
 ### Check the database size
 

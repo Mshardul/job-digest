@@ -9,12 +9,10 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from job_digest.config.profile import Profile
-from job_digest.local_server import MAX_BODY_BYTES
 from job_digest.storage.base import SentRow, Storage
-from job_digest.tracker.server import PAGE_PATH, TrackerApp
+from job_digest.tracker.api import TrackerApi
 
 NOW = datetime(2026, 1, 10, tzinfo=UTC)
-HOST = "127.0.0.1:8766"
 
 
 class FakeStore:
@@ -36,12 +34,15 @@ class FakeStore:
             applied_at=None,
         )
         self.writes: list[tuple[Any, ...]] = []
+        self.reads: list[int | None] = []
         self.failure: Exception | None = None
 
-    def sent_rows(self, user_id: str) -> list[SentRow]:
+    def sent_rows(self, user_id: str, job_id: int | None = None) -> list[SentRow]:
         if self.failure:
             raise self.failure
-        return [self.row] if user_id == "me" else []
+        self.reads.append(job_id)
+        rows = [self.row, self.row.model_copy(update={"job_id": 9})]
+        return [row for row in rows if user_id == "me" and job_id in (None, row.job_id)]
 
     def set_verdict(self, *args: Any) -> None:
         self.writes.append(("verdict", *args))
@@ -53,6 +54,14 @@ class FakeStore:
         self.row = self.row.model_copy(
             update={key: value for key, value in changes.items() if value is not None}
         )
+
+    def set_verdicts(self, keys: Any, verdict: str | None, at: datetime) -> None:
+        for user, profile, job in keys:
+            self.set_verdict(user, profile, job, verdict, at)
+
+    def set_statuses(self, jobs: Any, status: str, at: datetime) -> None:
+        for user, job in jobs:
+            self.set_tracking(user, job, status, None, at)
 
 
 PROFILE = Profile.model_validate(
@@ -75,51 +84,36 @@ def store() -> FakeStore:
 
 
 @pytest.fixture
-def app(store: FakeStore) -> TrackerApp:
-    return TrackerApp(cast(Storage, store), [PROFILE], "tok", 8766, lambda: NOW)
+def app(store: FakeStore) -> TrackerApi:
+    return TrackerApi(cast(Storage, store), [PROFILE], lambda: NOW)
 
 
 def call(
-    app: TrackerApp,
-    method: str,
-    path: str,
-    body: object = None,
-    *,
-    token: str = "tok",
+    app: TrackerApi, method: str, path: str, body: object = None
 ) -> tuple[int, Any]:
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
-    headers = {"Host": HOST, "X-Tracker-Token": token}
-    status, content_type, payload = app.handle(method, path, headers, raw)
-    if content_type.startswith("application/json"):
-        return status, json.loads(payload)
-    return status, payload.decode()
+    status, _, payload = app.api(method, path, raw)
+    return status, json.loads(payload)
 
 
 VERDICT = {"user_id": "me", "profile_id": "a", "job_id": 1, "verdict": "good"}
 TRACKING = {"user_id": "me", "job_id": 1, "status": "applied", "note": "ok"}
 
 
-def test_refuses_a_bad_token(app: TrackerApp) -> None:
-    assert call(app, "GET", "/api/rows", token="no")[0] == 403
-    assert call(app, "GET", "/?token=no")[0] == 403
-
-
-def test_serves_the_page_and_rows(app: TrackerApp) -> None:
-    status, page = call(app, "GET", "/?token=tok")
-    assert status == 200 and "<table" in page
+def test_serves_the_rows(app: TrackerApi) -> None:
     status, data = call(app, "GET", "/api/rows")
     assert status == 200
     assert data["rows"][0]["title"] == "Secret Title"
     assert data["statuses"][0] == "new" and len(data["statuses"]) == 9
 
 
-def test_saves_a_verdict(app: TrackerApp, store: FakeStore) -> None:
+def test_saves_a_verdict(app: TrackerApi, store: FakeStore) -> None:
     status, data = call(app, "POST", "/api/verdict", VERDICT)
     assert status == 200 and data["rows"][0]["verdict"] == "good"
     assert store.writes == [("verdict", "me", "a", 1, "good", NOW)]
 
 
-def test_saves_tracking(app: TrackerApp, store: FakeStore) -> None:
+def test_saves_tracking(app: TrackerApi, store: FakeStore) -> None:
     markup = {**TRACKING, "note": "<img src=x onerror=alert(1)>"}
     status, data = call(app, "POST", "/api/tracking", markup)
     assert status == 200
@@ -143,7 +137,7 @@ def test_saves_tracking(app: TrackerApp, store: FakeStore) -> None:
     ],
 )
 def test_bad_requests_store_nothing(
-    app: TrackerApp, store: FakeStore, path: str, body: object
+    app: TrackerApi, store: FakeStore, path: str, body: object
 ) -> None:
     assert call(app, "POST", path, body)[0] == 400
     assert store.writes == []
@@ -160,7 +154,7 @@ def test_bad_requests_store_nothing(
     ],
 )
 def test_unsent_jobs_are_not_found(
-    app: TrackerApp, store: FakeStore, path: str, body: object
+    app: TrackerApi, store: FakeStore, path: str, body: object
 ) -> None:
     assert call(app, "POST", path, body)[0] == 404
     assert store.writes == []
@@ -174,23 +168,18 @@ def test_unsent_jobs_are_not_found(
     ],
 )
 def test_saves_only_the_field_sent(
-    app: TrackerApp, store: FakeStore, changed: dict[str, str], stored: tuple[Any, Any]
+    app: TrackerApi, store: FakeStore, changed: dict[str, str], stored: tuple[Any, Any]
 ) -> None:
     body = {"user_id": "me", "job_id": 1, **changed}
     assert call(app, "POST", "/api/tracking", body)[0] == 200
     assert store.writes == [("tracking", "me", 1, *stored, NOW)]
 
 
-def test_large_body_is_refused(app: TrackerApp) -> None:
-    body = b"x" * (MAX_BODY_BYTES + 1)
-    assert call(app, "POST", "/api/tracking", body)[0] == 413
-
-
 @pytest.mark.parametrize(
     "failure", [SQLAlchemyError("host.example"), ValueError("host.example")]
 )
 def test_failures_show_only_the_type(
-    app: TrackerApp, store: FakeStore, failure: Exception
+    app: TrackerApi, store: FakeStore, failure: Exception
 ) -> None:
     store.failure = failure
     status, data = call(app, "GET", "/api/rows")
@@ -200,7 +189,7 @@ def test_failures_show_only_the_type(
 
 
 def test_saves_are_logged_without_content(
-    app: TrackerApp, caplog: pytest.LogCaptureFixture
+    app: TrackerApi, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.DEBUG):
         call(app, "POST", "/api/tracking", {**TRACKING, "note": "private note"})
@@ -208,5 +197,71 @@ def test_saves_are_logged_without_content(
     assert "Secret Title" not in caplog.text
 
 
-def test_page_never_builds_markup_from_data() -> None:
-    assert "innerHTML" not in PAGE_PATH.read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    ("path", "body"), [("/api/verdict", VERDICT), ("/api/tracking", TRACKING)]
+)
+def test_a_save_reads_and_returns_only_that_job(
+    app: TrackerApi, store: FakeStore, path: str, body: object
+) -> None:
+    status, data = call(app, "POST", path, body)
+
+    assert status == 200
+    assert [row["job_id"] for row in data["rows"]] == [1]
+    assert store.reads == [1, 1]
+
+
+def item(job_id: int = 1, profile_id: str = "a") -> dict[str, object]:
+    return {"user_id": "me", "profile_id": profile_id, "job_id": job_id}
+
+
+def test_bulk_status_is_written_once_per_job(app: TrackerApi, store: FakeStore) -> None:
+    body = {"items": [item(1), item(1), item(9)], "status": "skipped"}
+    status, data = call(app, "POST", "/api/bulk", body)
+    assert status == 200
+    assert [write[:4] for write in store.writes] == [
+        ("tracking", "me", 1, "skipped"),
+        ("tracking", "me", 9, "skipped"),
+    ]
+    assert {row["job_id"] for row in data["rows"]} == {1, 9}
+
+
+def test_bulk_verdict_is_written_for_each_item(
+    app: TrackerApi, store: FakeStore
+) -> None:
+    body = {"items": [item(1), item(9)], "verdict": "bad"}
+    assert call(app, "POST", "/api/bulk", body)[0] == 200
+    assert [write[:5] for write in store.writes] == [
+        ("verdict", "me", "a", 1, "bad"),
+        ("verdict", "me", "a", 9, "bad"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "unsent", [item(5), item(1, "other"), item(1) | {"user_id": "x"}]
+)
+def test_one_unsent_item_stops_the_whole_change(
+    app: TrackerApi, store: FakeStore, unsent: dict[str, object]
+) -> None:
+    body = {"items": [item(1), unsent], "status": "saved"}
+    assert call(app, "POST", "/api/bulk", body)[0] == 404
+    assert store.writes == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"items": [], "status": "saved"},
+        {"items": "1", "status": "saved"},
+        {"items": [{"user_id": "me", "job_id": 1}], "status": "saved"},
+        {"items": [item()] * 1001, "status": "saved"},
+        {"items": [item()]},
+        {"items": [item()], "status": "saved", "verdict": "good"},
+        {"items": [item()], "status": "nope"},
+        {"items": [item()], "verdict": "nope"},
+    ],
+)
+def test_bulk_rejects_a_bad_body(
+    app: TrackerApi, store: FakeStore, body: object
+) -> None:
+    assert call(app, "POST", "/api/bulk", body)[0] == 400
+    assert store.writes == []

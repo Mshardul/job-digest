@@ -134,3 +134,11 @@ One stored definition of the same job serves sending and later features. Nothing
 ## 2026-12-29 — Inspect commands and stores never migrate
 
 A command that looks read-only must not change the real database, least of all from unmerged branch code.
+
+## 2026-12-29 — One local web app replaces the separate tracker page
+
+Later features need jobs and answers together. The code stays separate, and the database opens only when the Jobs tab is used.
+
+## 2026-12-29 — The web page writes answers.yaml on explicit Save
+
+Hand-editing was slow. Comments survive, the previous file is kept, and an invalid result is refused, so the file remains the contract.

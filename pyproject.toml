@@ -13,6 +13,7 @@ dependencies = [
   "psycopg[binary]>=3",
   "pydantic>=2",
   "pyyaml>=6",
+  "ruamel-yaml>=0.19.1",
   "SQLAlchemy>=2",
 ]
 

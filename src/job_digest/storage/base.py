@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -84,6 +84,10 @@ class SentRow(BaseModel):
     status: TrackStatus
     note: str
     applied_at: datetime | None
+    # The latest stored score detail; all None when no score is stored.
+    breakdown: dict[str, Any] | None = None
+    profile_version: int | None = None
+    evaluated_at: datetime | None = None
 
 
 class JobStoreFailure(BaseModel):
@@ -201,7 +205,7 @@ class Storage(Protocol):
 
     def sent_job_ids(self, user_id: str, profile_id: str) -> set[int]: ...
 
-    def sent_rows(self, user_id: str) -> list[SentRow]:
+    def sent_rows(self, user_id: str, job_id: int | None = None) -> list[SentRow]:
         """Every sent job of a user, newest first."""
         ...
 
@@ -213,6 +217,21 @@ class Storage(Protocol):
         verdict: Verdict | None,
         at: datetime,
     ) -> None: ...
+
+    def set_verdicts(
+        self,
+        keys: Sequence[tuple[str, str, int]],
+        verdict: Verdict | None,
+        at: datetime,
+    ) -> None:
+        """``set_verdict`` for several rows: all are written, or none."""
+        ...
+
+    def set_statuses(
+        self, jobs: Sequence[tuple[str, int]], status: TrackStatus, at: datetime
+    ) -> None:
+        """One status for several jobs: all are written, or none."""
+        ...
 
     def set_tracking(
         self,

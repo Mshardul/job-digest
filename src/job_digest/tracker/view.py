@@ -37,6 +37,9 @@ def table_rows(
         if row.applied_at and row.status not in NOT_APPLIED:
             today = now.astimezone(zone).date()
             applied_days = (today - row.applied_at.astimezone(zone).date()).days
+        scored = None
+        if row.evaluated_at:
+            scored = row.evaluated_at.astimezone(zone).date().isoformat()
         table.append(
             {
                 "user_id": row.user_id,
@@ -52,6 +55,11 @@ def table_rows(
                 "status": row.status,
                 "note": row.note,
                 "applied_days": applied_days,
+                "tier": row.matched_tier,
+                "skills": row.skills,
+                "breakdown": row.breakdown,
+                "profile_version": row.profile_version,
+                "scored": scored,
             }
         )
     return table

@@ -21,6 +21,7 @@ from tests.integration.storage_contract import (
     assert_batch_evaluation_upsert,
     assert_batch_match_and_evaluation_reads,
     assert_batch_upsert_stores_every_job,
+    assert_batches_are_all_or_nothing,
     assert_duplicate_marks_round_trip,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
@@ -34,6 +35,8 @@ from tests.integration.storage_contract import (
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
     assert_sent_rows_defaults,
+    assert_sent_rows_for_one_job,
+    assert_sent_rows_one_light_query,
     assert_sent_rows_order_and_user,
     assert_sent_rows_unscored,
     assert_sent_rows_utc,
@@ -241,8 +244,22 @@ def test_sent_rows_unscored(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_sent_rows_unscored(store, sample_job)
 
 
+def test_sent_rows_for_one_job(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_for_one_job(store, sample_job)
+
+
+def test_sent_rows_one_light_query(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_one_light_query(store, sample_job)
+
+
 def test_sent_rows_utc(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_sent_rows_utc(store, sample_job)
+
+
+def test_batches_are_all_or_nothing(
+    store: SQLAlchemyStore, sample_job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert_batches_are_all_or_nothing(store, sample_job, monkeypatch)
 
 
 def test_tracking_history(store: SQLAlchemyStore, sample_job: Job) -> None:

@@ -37,7 +37,7 @@ unexport JOB_DIGEST_TEST_POSTGRES_URL
 TEST_DB_ENV = TEST_DB_CONTAINER="$(TEST_DB_CONTAINER)" TEST_DB_IMAGE="$(TEST_DB_IMAGE)"
 
 .PHONY: help validate fetch preview preview-fresh send daily explain funnel dupes \
-	export-review feedback queries tracker wingman init doctor setup \
+	export-review feedback queries web init doctor setup \
 	push-profile trigger logs format lint typecheck check test test-fast \
 	test-db test-db-stop
 
@@ -88,11 +88,8 @@ queries: ## Which search queries bring no good job (RUNS=7)
 
 ##@ Pages
 
-tracker: ## Local page to mark jobs and track applications (PORT=8766)
-	$(JOB_DIGEST) tracker $(PORT_ARG)
-
-wingman: ## Local page to answer application forms (PORT=8765)
-	$(JOB_DIGEST) wingman-web $(PORT_ARG)
+web: ## Local app to answer forms and track jobs (PORT=8765)
+	$(JOB_DIGEST) web $(PORT_ARG)
 
 ##@ Setup
 

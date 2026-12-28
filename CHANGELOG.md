@@ -21,8 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Himalayas searches filter by the profile's countries; WWR place tags in titles set the region.
 - `make review` exports picked and rejected jobs per profile to CSV for tuning the scoring.
 - Fixed: re-scoring no longer turns a sent job into an excluded one; `funnel`, `explain` and `export-review` no longer run migrations, and their database errors no longer print the host.
-- `job-digest tracker`: a local page to mark emailed jobs good or bad and follow each application; `job-digest feedback` counts the marks. Adds three tables.
-- `job-digest wingman-web`: a local page that matches a form's questions to your prepared answers, with lists of accepted and rejected matches.
+- `job-digest web`: one local app with a side menu. The Jobs tab marks emailed jobs good or bad and follows each application (`job-digest feedback` counts the marks; adds three tables). The Answer form and Match feedback tabs match a form's questions to your prepared answers. A side panel on Jobs shows why a job got its score, or progress and verdict counts when none is selected. The pages fill the window and fit small screens; the jobs table sorts and pages. Saving a status is faster, and a hosted database is woken when the app starts. All four tabs share one layout: a sortable, paged table and a details panel with Prev and Next; several jobs can be updated at once. Answers can be saved to `answers.yaml` from the page, new questions are reviewed on their own tab, and saves report in notifications.
 - `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
 - We Work Remotely source (Back-End and DevOps feeds); a job listed by two sources is sent once.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.

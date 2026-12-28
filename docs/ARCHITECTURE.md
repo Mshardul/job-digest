@@ -46,6 +46,8 @@ The pipeline depends only on four interfaces, defined as Python `Protocol`s. Con
 | `Notifier` | Deliver a rendered message to one recipient | `smtp` |
 | `Renderer` | Turn a selection into an email body | `compact` |
 
+**Local app.** `job-digest web` is one loopback server and one page, built from a shell, one shared list-and-panel frame and one part per tab (`job_digest/web/`). It routes each request to the Wingman or the tracker code, which stay apart: Wingman has no database access and the tracker never reads answers. Only `wingman/writer.py` writes the answers file.
+
 ### 3.1 Required environment variables
 
 Each adapter declares the environment variables it needs. At startup the run checks them all and stops with a message naming any that are missing, before any work is done.

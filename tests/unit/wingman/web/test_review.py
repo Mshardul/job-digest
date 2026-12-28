@@ -55,6 +55,12 @@ def test_profile_override_used() -> None:
     assert _row("Do you require visa sponsorship?", "web").answer == "Yes"
 
 
+def test_row_says_when_the_answer_is_a_profile_override() -> None:
+    assert _row("Do you require visa sponsorship?", "web").from_profile is True
+    assert _row("Do you require visa sponsorship?").from_profile is False
+    assert _row("What is your notice period?", "web").from_profile is False
+
+
 def test_option_picked_from_answer() -> None:
     row = _row("Do you require visa sponsorship?", options=["Yes", "No"])
     assert row.picked_option == "No"

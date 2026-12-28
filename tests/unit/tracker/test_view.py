@@ -102,3 +102,26 @@ def test_newest_first_across_users() -> None:
         [sent(job_id=1), sent(job_id=2, user_id="u2", sent_at=NOW)], [profile()], NOW
     )
     assert [row["job_id"] for row in rows] == [2, 1]
+
+
+def test_score_detail_is_passed_on_and_dated_in_the_profile_timezone() -> None:
+    row = view(
+        breakdown={"total": 70},
+        profile_version=3,
+        evaluated_at=datetime(2026, 1, 1, 23, 30, tzinfo=UTC),
+        skills=["Python"],
+    )
+
+    assert row["breakdown"] == {"total": 70}
+    assert (row["profile_version"], row["scored"]) == (3, "2026-01-02")
+    assert (row["tier"], row["skills"]) == (40, ["Python"])
+
+
+def test_no_score_detail_stays_empty() -> None:
+    row = view(score=None)
+
+    assert (row["breakdown"], row["profile_version"], row["scored"]) == (
+        None,
+        None,
+        None,
+    )

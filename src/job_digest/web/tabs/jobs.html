@@ -1,0 +1,19 @@
+<section id="tab-jobs" hidden>
+  <div class="bar">
+    <select id="job-profile" aria-label="Filter by profile"><option value="">all profiles</option></select>
+    <select id="job-status" aria-label="Filter by status"><option value="">all statuses</option></select>
+    <select id="job-verdict" aria-label="Filter by verdict">
+      <option value="">all verdicts</option>
+      <option value="good">good</option>
+      <option value="bad">bad</option>
+      <option value="none">no verdict</option>
+    </select>
+    <span class="sp"></span>
+    <select id="bulk-status" aria-label="Set status of selected jobs"><option value="">set status…</option></select>
+    <button id="bulk-good" aria-label="Mark selected good">✓</button>
+    <button id="bulk-bad" aria-label="Mark selected bad">✗</button>
+    <button id="bulk-clear">Clear selection</button>
+  </div>
+  <p id="jobs-error" class="error" role="alert" hidden></p>
+  <div id="jobs-list" class="list"></div>
+</section>

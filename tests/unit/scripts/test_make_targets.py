@@ -7,7 +7,7 @@ from .conftest import Repo
 TARGETS = [
     "validate", "fetch", "preview", "preview-fresh", "send", "daily",
     "explain", "funnel", "dupes", "export-review", "feedback", "queries",
-    "tracker", "wingman", "init", "doctor", "setup",
+    "web", "init", "doctor", "setup",
     "push-profile", "trigger", "logs",
     "format", "lint", "typecheck", "check",
     "test", "test-fast", "test-db", "test-db-stop",
@@ -31,8 +31,8 @@ def test_bare_make_prints_every_target(repo: Repo) -> None:
         (["queries"], ["queries"]),
         (["dupes"], ["dupes"]),
         (["dupes", "DAYS=60"], ["dupes", "--days", "60"]),
-        (["tracker", "PORT=9000"], ["tracker", "--port", "9000"]),
-        (["wingman"], ["wingman-web"]),
+        (["web"], ["web"]),
+        (["web", "PORT=9000"], ["web", "--port", "9000"]),
         (["feedback", "PROFILE=a"], ["feedback", "--profile", "a"]),
         (["export-review"], ["export-review"]),
         (
@@ -55,7 +55,7 @@ def test_explain_without_job_fails_with_usage(repo: Repo) -> None:
     assert repo.calls() == []
 
 
-@pytest.mark.parametrize("old", ["run", "dry-run", "review"])
+@pytest.mark.parametrize("old", ["run", "dry-run", "review", "tracker", "wingman"])
 def test_old_names_are_gone(repo: Repo, old: str) -> None:
     assert repo.run(old).returncode != 0
 
@@ -96,7 +96,7 @@ def test_test_db_starts_a_local_only_container(repo: Repo) -> None:
         ("explain", "JOB", ["explain"]),
         ("feedback", "PROFILE", ["feedback", "--profile"]),
         ("funnel", "RUNS", ["funnel", "--runs"]),
-        ("tracker", "PORT", ["tracker", "--port"]),
+        ("web", "PORT", ["web", "--port"]),
         ("dupes", "DAYS", ["dupes", "--days"]),
     ],
 )

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, event, inspect, select
 from sqlalchemy.exc import IntegrityError
 
 from job_digest.models.job import Job
@@ -485,11 +486,16 @@ def assert_sent_rows_defaults(store: SQLAlchemyStore, sample_job: Job) -> None:
         None,
     )
     assert (row.score, row.matched_tier, row.skills) == (None, None, [])
+    assert (row.breakdown, row.profile_version, row.evaluated_at) == (None,) * 3
 
-    store.upsert_evaluations([_evaluation_for(job_id, {"matched_tier": 30}, 71)])
+    evaluation = _evaluation_for(job_id, {"matched_tier": 30}, 71)
+    store.upsert_evaluations([evaluation])
 
     [row] = store.sent_rows("u1")
     assert (row.score, row.matched_tier, row.skills) == (71, 30, ["Python", "AWS"])
+    assert row.breakdown == {"matched_tier": 30}
+    assert row.profile_version == evaluation.profile_version
+    assert row.evaluated_at == evaluation.evaluated_at
 
 
 def assert_sent_rows_unscored(store: SQLAlchemyStore, sample_job: Job) -> None:
@@ -499,6 +505,7 @@ def assert_sent_rows_unscored(store: SQLAlchemyStore, sample_job: Job) -> None:
     [row] = store.sent_rows("u1")
 
     assert (row.score, row.matched_tier, row.skills) == (None, None, [])
+    assert (row.breakdown, row.profile_version, row.evaluated_at) == (None,) * 3
 
 
 def assert_tracking_history(store: SQLAlchemyStore, sample_job: Job) -> None:
@@ -518,6 +525,35 @@ def assert_tracking_history(store: SQLAlchemyStore, sample_job: Job) -> None:
     [row] = store.sent_rows("u1")
     assert row.applied_at == _day(6)
     assert _history_length(store) == 3
+
+
+def assert_batches_are_all_or_nothing(
+    store: SQLAlchemyStore, sample_job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _send(store, sample_job, "one")
+    second = _send(store, sample_job, "two")
+    store.set_statuses([("u1", first), ("u1", second)], "saved", _day(2))
+    store.set_verdicts([("u1", "a", first), ("u1", "a", second)], "good", _day(2))
+    real_track, real_judge = store._track, store._judge
+
+    def fail_second(real: Any) -> Any:
+        def run(session: Any, *args: Any) -> None:
+            if second in args:
+                raise RuntimeError("database gone")
+            real(session, *args)
+
+        return run
+
+    monkeypatch.setattr(store, "_track", fail_second(real_track))
+    monkeypatch.setattr(store, "_judge", fail_second(real_judge))
+    with pytest.raises(RuntimeError):
+        store.set_statuses([("u1", first), ("u1", second)], "applied", _day(3))
+    with pytest.raises(RuntimeError):
+        store.set_verdicts([("u1", "a", first), ("u1", "a", second)], "bad", _day(3))
+
+    rows = store.sent_rows("u1")
+    assert {(row.status, row.verdict) for row in rows} == {("saved", "good")}
+    assert _history_length(store) == 2
 
 
 def _history_length(store: SQLAlchemyStore) -> int:
@@ -704,3 +740,36 @@ def assert_unknown_job_is_refused(store: SQLAlchemyStore) -> None:
                 run_id=1,
             )
         )
+
+
+def assert_sent_rows_for_one_job(store: SQLAlchemyStore, sample_job: Job) -> None:
+    wanted = _send(store, sample_job, "wanted", sent_at=_day(1))
+    _send(store, sample_job, "wanted", profile_id="b", sent_at=_day(2))
+    _send(store, sample_job, "other", sent_at=_day(3))
+    store.set_tracking("u1", wanted, "applied", "n", _day(4))
+
+    rows = store.sent_rows("u1", wanted)
+
+    assert [(row.job_id, row.profile_id) for row in rows] == [
+        (wanted, "b"),
+        (wanted, "a"),
+    ]
+    assert {(row.status, row.applied_at) for row in rows} == {("applied", _day(4))}
+
+
+def assert_sent_rows_one_light_query(store: SQLAlchemyStore, sample_job: Job) -> None:
+    """One round trip, and no job description, which no page shows."""
+    _send(store, sample_job)
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, *args) -> None:  # type: ignore[no-untyped-def]
+        statements.append(statement)
+
+    event.listen(store._engine, "before_cursor_execute", record)
+    try:
+        store.sent_rows("u1")
+    finally:
+        event.remove(store._engine, "before_cursor_execute", record)
+    queries = [text for text in statements if text != "SELECT 1"]
+    assert len(queries) == 1
+    assert "description" not in queries[0]

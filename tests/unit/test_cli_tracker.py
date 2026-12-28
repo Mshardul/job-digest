@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import socket
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -111,44 +110,3 @@ def test_feedback_does_not_migrate(
     captured = capsys.readouterr()
     assert "feedback: database error" in captured.err
     assert "job_" not in captured.err
-
-
-def test_tracker_refuses_in_github_actions(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert main(["tracker"], env={"GITHUB_ACTIONS": "true"}) == 2
-    assert "tracker refuses to run in GitHub Actions" in capsys.readouterr().err
-
-
-def test_tracker_names_a_missing_database_url(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("JOB_DIGEST_PROFILE", PROFILES)
-
-    assert main(["tracker"]) == 1
-    assert "DATABASE_URL" in capsys.readouterr().err
-
-
-def test_tracker_missing_profile_file(
-    database: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.delenv("JOB_DIGEST_PROFILE")
-    monkeypatch.chdir(tmp_path)
-
-    assert main(["tracker"]) == 1
-    assert capsys.readouterr().err
-
-
-def test_tracker_busy_port_names_the_flag(
-    database: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        taken.listen()
-        code = main(["tracker", "--port", str(taken.getsockname()[1])])
-
-    assert code == 1
-    assert "--port" in capsys.readouterr().err

@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Source of truth for Wingman. Reasons for decisions are in DECISIONS.md.
 ---
 
@@ -16,7 +16,7 @@ This file follows the same rules as [SPEC.md](SPEC.md): code follows it, and any
 - A bank of the questions application forms most often ask, each with a prepared answer, in the private folder (§2).
 - A Claude skill, `wingman`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
 - A small collector script that gathers the first set of questions from application forms, once per source (§4). It has no source adapter yet.
-- A local web page, `job-digest wingman-web` (§5.1), that turns a form into questions with prepared answers to copy, and collects match feedback.
+- Three tabs of the local app, `job-digest web` (§5.1), that turns a form into questions with prepared answers to copy, and collects match feedback and new questions.
 - A command, `job-digest answer`, that matches pasted questions to the answers file with plain text matching and no model (§5). The skill is an optional extra; the command does not need it.
 
 Not in scope yet: filling forms, logging in, submitting, fetching a page during an application (other than reading the questions behind a link pasted into the web page), tailored text per job, tracking applications, and choosing which jobs to apply to. These come later, one at a time, each added here first:
@@ -49,7 +49,7 @@ Nothing is ever submitted without the owner's review.
 | `seen_on` | Sources where the question appeared |
 | `trust` | Optional: `high`, `medium` or `low`; only `high` is typed without asking; missing, `medium` or `low` asks first |
 
-A load error names the entry id and never echoes an answer. The file is plain YAML so it stays the contract if Wingman or the humanizer ever moves to its own repository.
+A load error names the entry id and never echoes an answer. The web page writes this file only on an explicit Save or Approve: comments and layout are kept, the previous file is kept as `answers.yaml.bak`, and a result that would not load, would not read back as typed, or would change a second entry through a shared anchor is not written. The file is plain YAML so it stays the contract if Wingman or the humanizer ever moves to its own repository.
 
 ## 4. Collector
 
@@ -81,9 +81,9 @@ A load error names the entry id and never echoes an answer. The file is plain YA
 
 The command prints a final line with the three counts. Logs carry counts only.
 
-## 5.1 Web page
+## 5.1 Web tabs
 
-`job-digest wingman-web [--port 8765] [--answers PATH]` serves a page on the owner's machine. It prints the answers, so it refuses to run when `GITHUB_ACTIONS=true`.
+`job-digest web [--port 8765] [--answers PATH]` serves the local app (SPEC §13.1) on the owner's machine; the Answer form, Match feedback and New questions tabs are Wingman's. It prints the answers, so it refuses to run when `GITHUB_ACTIONS=true`. The Wingman code has no database access.
 
 **Input.** One box, three kinds of input, detected automatically.
 
@@ -95,9 +95,18 @@ The command prints a final line with the three counts. Logs carry counts only.
 
 The parser never keeps a field's value. Pasted HTML is never rendered or run.
 
-**Review view.** A profile picker, then one compact row per question, in form order. A closed row shows the question and a copy icon, which copies what the answer box holds. An opened row shows the closest stored wording, a score chip (number only; its colour gives the status), a tick and a cross, the options with the matched one highlighted, and an editable answer box. Edits are never saved. A score below the match line still shows the closest answer, marked as unsure. With no words in common there is no closest entry. An exact match has no tick or cross.
+**Answer form tab.** A profile picker, a **Find answers** button and one table row per question: its number in form order, the question, the match, the start of the answer and a Copy button. The panel shows the selected question: the closest stored wording, the match pill, the options with the matched one highlighted, and an editable answer box with Copy, Save and Undo. A score below the match line still shows the closest answer, marked as unsure.
 
-**Feedback view.** One table, filtered by All, Accepted or Rejected, with a checkbox, the question, an entry picker, the score and the list. Ticked matches are Accepted (candidates to add as variants). Crossed matches, and questions with no closest entry, are Rejected; picking an entry moves a row to Accepted. Checked rows can be copied as instructions for an AI agent, moved to the other list, or removed. A row drops off once its question matches exactly. The lists are `private/review/accepted.yaml` and `rejected.yaml`, holding question wording, entry id and score, never an answer. The page never writes `answers.yaml`.
+- **Saving a match** (50 and up) writes the entry's default answer, or only the chosen profile's, and can remember the question's wording. A row whose answer came from a profile starts on that profile.
+- **Saving under 50**, or with no words in common, never overwrites the closest entry: it adds a new entry with a name and a kind, after a preview.
+- **✓ and ✗** appear on an inexact match. ✓ adds the wording to the entry, after a preview; ✗ rejects it.
+- Edits not saved are marked. Finding answers again asks before replacing them, and so does closing the page.
+
+**Review list.** Every inexact question goes to `private/review/questions.yaml` with its wording, closest entry id, score, state (undecided, approved or rejected) and where it was seen; never an answer. Questions in `unmatched.yaml` are added to it. An undecided question that now matches exactly is not shown. A list that cannot be read is named in an error and left as it is; answers can still be found and saved. The older `accepted.yaml` and `rejected.yaml` are read once to build it; accepted pairs start as undecided, since they were never written to the answers file.
+
+**Match feedback tab.** Close matches, 50 to 99, filtered by state. The panel shows the chosen entry's stored question; the entry can be changed while undecided, from a list searchable by name or question. **Approve** previews the entries and adds the wordings; **Reject** keeps the pair out. Both work on ticked rows too. A rejected pair can return to undecided or become a new question.
+
+**New questions tab.** Matches under 50, filtered by state. The panel saves a new entry (name, question, answer, kind, other wordings, profile answers, trust, seen on) or adds the question as a wording of an existing entry, after a preview, or discards it. A question reworded before saving keeps the form's wording as a variant. Ticked questions can be discarded together.
 
 **Safety.** The server listens on `127.0.0.1` only, checks the `Host` header and requires a token made for that run. Logs carry counts only.
 
@@ -165,7 +174,8 @@ A separate module, `job_digest.wingman.humanizer`, so it can later move out of W
 ```
 src/job_digest/wingman/
     answers.py  matcher.py  questions.py  guards.py  collector.py  collect.py
-    web/              the web page (§5.1)
+    writer.py         the only writer of the answers file
+    web/              the web tabs' API (§5.1); the page is in job_digest/web/
     humanizer/        (step 5) pure timing policy; imports nothing from job_digest or Playwright
     fill/             (step 5) form filling; uses the humanizer and the guards
         session.py  blockers.py  options.py  config.py  report.py  evidence.py  store.py  stats.py  runner.py
@@ -177,10 +187,8 @@ Wingman stays in this repository for now. It is a subpackage with optional depen
 
 **Deferred (each needs a section here first)**
 - **Embedding matching.** Only if `unmatched.yaml` shows real misses of the plain-text matcher. It would sit behind an optional dependency group, use a small local model (never SentenceTransformers, because of its size), and have thresholds tuned on a labelled set of the owner's questions.
-- **Editing answers in the web page.** Answers are edited in the YAML file.
 - **Login kept across runs** for the fill stage; today a login lasts one run (§6).
 - **Tailored text, tracking, job choice** (steps 2 to 4 in §1).
-- **Comment-safe YAML writes** (`ruamel.yaml`), only if Wingman starts editing the answers file.
 
 **Rejected**
 - A GitHub repository as storage for answers, logs or screenshots (AGENTS rule 5).

@@ -9,7 +9,8 @@ import random
 import re
 import secrets
 import sys
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -41,13 +42,16 @@ from job_digest.report import (
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.base import RunRecord
+from job_digest.storage.connection import create_engine_with_retry
 from job_digest.storage.schema import ensure_schema, schema_is_current
+from job_digest.tracker.api import TrackerApi
 from job_digest.tracker.feedback import format_feedback
-from job_digest.tracker.server import TrackerApp
+from job_digest.web.app import WebApp
+from job_digest.web.tracker_source import LazyTracker, TrackerUnavailable
 from job_digest.wingman.answers import AnswersError, load_answers
 from job_digest.wingman.matcher import match_question, record_unmatched
+from job_digest.wingman.web.api import WingmanApi
 from job_digest.wingman.web.inputs import read_input
-from job_digest.wingman.web.server import App
 
 DEFAULT_ANSWERS_PATH = Path("private") / "answers.yaml"
 OUTCOMES = ("match", "unsure", "no_match")
@@ -100,11 +104,6 @@ def build_parser() -> argparse.ArgumentParser:
     dupes.add_argument(
         "--days", type=int, help="how far back (default: the maximum job age)"
     )
-    tracker = subparsers.add_parser(
-        "tracker",
-        help="Serve the job tracker page on this machine (local only)",
-    )
-    tracker.add_argument("--port", type=int, default=8766, help="port (default 8766)")
     feedback = subparsers.add_parser(
         "feedback",
         help="Count your good and bad verdicts per profile (local only)",
@@ -124,8 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="answers file (default: private/answers.yaml)",
     )
     web = subparsers.add_parser(
-        "wingman-web",
-        help="Serve the Wingman page on this machine (local only)",
+        "web",
+        help="Serve the local app: answer forms and track jobs (local only)",
     )
     web.add_argument("--port", type=int, default=8765, help="port (default 8765)")
     web.add_argument(
@@ -186,28 +185,78 @@ def _cmd_answer(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     return 0
 
 
-def _cmd_wingman_web(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+def open_tracker() -> tuple[TrackerApi, Callable[[], None]]:
+    """The tracker and what closes its store. It upgrades the database schema."""
+    try:
+        settings = Settings.from_env()
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, OSError, ValueError) as exc:
+        raise TrackerUnavailable(str(exc)) from None
+    try:
+        ensure_schema()
+        store = storage_pkg.SQLAlchemyStore(settings)
+    except (RuntimeError, SQLAlchemyError) as exc:
+        raise _unusable_database(exc) from None
+    try:
+        # Fails here, not on the first click, when the database is unusable.
+        for user_id in {profile.user_id for profile in profiles}:
+            store.sent_rows(user_id)
+    except (RuntimeError, SQLAlchemyError) as exc:
+        store.close()
+        raise _unusable_database(exc) from None
+    return TrackerApi(store, profiles, lambda: datetime.now(UTC)), store.close
+
+
+def _unusable_database(exc: Exception) -> TrackerUnavailable:
+    # The message can name the database host, so only the type is shown.
+    return TrackerUnavailable(f"database error ({exc.__class__.__name__})")
+
+
+def wake_database() -> None:
+    """One ``SELECT 1``, so a sleeping hosted database is up by the first click.
+
+    It never upgrades the schema or reads data.
+    """
+    url = os.getenv("DATABASE_URL", "")
+    if not url or url.startswith("sqlite"):
+        return
+    try:
+        create_engine_with_retry(url).dispose()
+    except Exception as exc:
+        # The message can name the database host.
+        logging.getLogger(__name__).warning(
+            "database wake failed: %s", type(exc).__name__
+        )
+
+
+def _cmd_web(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if _in_actions(env):
-        print("wingman-web refuses to run in GitHub Actions", file=sys.stderr)
+        print("web refuses to run in GitHub Actions", file=sys.stderr)
         return 2
     token = secrets.token_urlsafe(32)
-    app = App(Path(args.answers), token, args.port, read_input)
+    tracker = LazyTracker(open_tracker)
+    wingman = WingmanApi(Path(args.answers), read_input)
     try:
-        server = make_server(app)
+        server = make_server(WebApp(wingman, tracker, token, args.port))
     except (OSError, OverflowError):
         print(
-            f"wingman-web: cannot use port {args.port}; pick another with --port",
+            f"web: cannot use port {args.port}; pick another with --port",
             file=sys.stderr,
         )
         return 1
-    # Printed, never logged: the token in it unlocks the answers.
+    # Printed, never logged: the token in it unlocks the page.
     print(f"Open http://127.0.0.1:{args.port}/?token={token}", flush=True)
     print("Press Ctrl-C to stop.", flush=True)
-    with server:
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    threading.Thread(target=wake_database, daemon=True).start()
+    try:
+        with server:
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    finally:
+        tracker.close()
     return 0
 
 
@@ -406,52 +455,6 @@ def _good_job_ids(
             source_id for source_id, job_id in job_ids.items() if job_id in passed
         }
     return good
-
-
-def _cmd_tracker(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    if _in_actions(env):
-        print("tracker refuses to run in GitHub Actions", file=sys.stderr)
-        return 2
-    settings = Settings.from_env()
-    try:
-        ensure_required_env_vars({"DATABASE_URL"})
-        profiles = load_profiles()
-    except (MissingRequiredEnvVarsError, OSError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    try:
-        ensure_schema()
-        store = storage_pkg.SQLAlchemyStore(settings)
-    except (RuntimeError, SQLAlchemyError) as exc:
-        return _database_failure("tracker", exc)
-    try:
-        try:
-            # Fails here, not on the first click, when the database is unusable.
-            for user_id in {profile.user_id for profile in profiles}:
-                store.sent_rows(user_id)
-        except (RuntimeError, SQLAlchemyError) as exc:
-            return _database_failure("tracker", exc)
-        token = secrets.token_urlsafe(32)
-        app = TrackerApp(store, profiles, token, args.port, lambda: datetime.now(UTC))
-        try:
-            server = make_server(app)
-        except (OSError, OverflowError):
-            print(
-                f"tracker: cannot use port {args.port}; pick another with --port",
-                file=sys.stderr,
-            )
-            return 1
-        # Printed, never logged: the token in it unlocks the page.
-        print(f"Open http://127.0.0.1:{args.port}/?token={token}", flush=True)
-        print("Press Ctrl-C to stop.", flush=True)
-        with server:
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
-        return 0
-    finally:
-        store.close()
 
 
 def _cmd_feedback(args: argparse.Namespace, env: Mapping[str, str]) -> int:
@@ -747,14 +750,12 @@ def main(
         return _cmd_dupes(args, env)
     if args.command == "queries":
         return _cmd_queries(args, env)
-    if args.command == "tracker":
-        return _cmd_tracker(args, env)
     if args.command == "feedback":
         return _cmd_feedback(args, env)
     if args.command == "answer":
         return _cmd_answer(args, env)
-    if args.command == "wingman-web":
-        return _cmd_wingman_web(args, env)
+    if args.command == "web":
+        return _cmd_web(args, env)
     if args.command == "dry-run":
         return _run_command(
             fetch=True,

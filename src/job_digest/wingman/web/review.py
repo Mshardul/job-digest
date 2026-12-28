@@ -28,6 +28,7 @@ class Row:
     unsure: bool
     exact: bool
     answer: str
+    from_profile: bool
 
 
 def build_rows(
@@ -57,6 +58,8 @@ def build_rows(
                 exact=closest is not None
                 and question_key(closest.wording) == question_key(question.label),
                 answer=answer,
+                from_profile=closest is not None
+                and profile in entries[closest.entry_id].profiles,
             )
         )
     return rows
