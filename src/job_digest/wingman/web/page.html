@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wingman</title>
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--ink:#17211e;--dim:#5d6b66;--line:#d5ddda;--accent:#0f6e5a;--warn:#9a5b00;--bad:#a3302a}
+@media(prefers-color-scheme:dark){:root{--bg:#121816;--card:#1a2220;--ink:#e5ece9;--dim:#94a39e;--line:#2d3835;--accent:#4cc2a5;--warn:#f0b44c;--bad:#ee7b72}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1600px;margin:0 auto;padding:0 16px 48px}
+header{display:flex;gap:4px;align-items:center;padding:12px 0;flex-wrap:wrap}
+h1{font-size:18px;margin:0 12px 0 0}
+header select{margin-left:auto}
+button,select,textarea{font:inherit;color:inherit}
+button,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+textarea{width:100%;resize:vertical;padding:10px}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+.right{display:flex;justify-content:flex-end;margin:8px 0}
+.note{color:var(--dim);font-size:13px;margin:0 0 8px}
+#error{color:var(--bad);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px}
+.card.unsure{border-left:4px solid var(--warn)}
+.card.none{border-left:4px solid var(--bad)}
+.line{display:flex;gap:8px;align-items:center;cursor:pointer}
+.q{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.card.open .q{white-space:normal}
+.req{color:var(--bad)}
+.icon{padding:4px 6px;line-height:0;flex:none}
+.body{margin-top:8px}
+.meta{display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--dim);font-size:13px}
+.meta .m{flex:1;min-width:0}
+.chip{border-radius:99px;padding:0 8px;border:1px solid currentColor;font-variant-numeric:tabular-nums}
+.chip.match{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.chip.unsure{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.chip.none{color:var(--bad);background:color-mix(in srgb,var(--bad) 16%,transparent)}
+.vote.on{background:var(--accent);color:var(--card)}
+.opts{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.opt{border:1px solid var(--line);border-radius:6px;padding:0 10px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.bar .sp{flex:1}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--dim)}
+td select{max-width:170px}
+</style>
+</head>
+<body>
+<template id="copy-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></template>
+<template id="done-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></template>
+<main>
+  <header>
+    <h1>Wingman</h1>
+    <button id="tab-review" class="on">Review</button>
+    <button id="tab-lists">Feedback lists</button>
+    <select id="profile" aria-label="Profile"><option value="">default profile</option></select>
+  </header>
+  <p id="error" role="alert" hidden></p>
+  <section id="review">
+    <textarea id="input" rows="4" aria-label="Form input" placeholder="Paste questions (one per line) or form HTML"></textarea>
+    <div class="right"><button id="go" class="primary">Review</button></div>
+    <p id="summary" class="note"></p>
+    <div id="cards"></div>
+  </section>
+  <section id="lists" hidden>
+    <div class="bar">
+      <button data-filter="all" class="on">All</button>
+      <button data-filter="accepted">Accepted</button>
+      <button data-filter="rejected">Rejected</button>
+      <span class="sp"></span>
+      <button id="copy-ai" class="act">Copy for AI</button>
+      <button id="move" class="act">Move to other list</button>
+      <button id="remove" class="act">Remove</button>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th><input type="checkbox" id="all" aria-label="Select all"></th><th>Question on form</th><th>Entry</th><th>Score</th><th>List</th></tr></thead>
+      <tbody id="table"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const byId = id => document.getElementById(id);
+const WORDS = {match: "match", unsure: "unsure", none: "no match"};
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showError(message) {
+  byId("error").textContent = message;
+  byId("error").hidden = !message;
+}
+
+async function api(path, body) {
+  const options = {headers: {"X-Wingman-Token": token}};
+  if (body) Object.assign(options, {method: "POST", body: JSON.stringify(body)});
+  try {
+    const response = await fetch(path, options);
+    const data = await response.json();
+    if (!response.ok) showError(data.error);
+    return response.ok ? data : null;
+  } catch {
+    showError("The Wingman server is not reachable. Is it still running?");
+    return null;
+  }
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    showError("The browser blocked copying.");
+    return false;
+  }
+}
+
+function setIcon(button, id) {
+  button.replaceChildren(byId(id).content.cloneNode(true));
+}
+
+function card(row) {
+  const status = row.entry_id === null ? "none" : row.unsure ? "unsure" : "match";
+  const node = el("article", "card " + status);
+
+  const answer = el("textarea");
+  answer.value = row.answer;
+  answer.rows = Math.min(14, Math.max(2, row.answer.split("\n").length, Math.ceil(row.answer.length / 70)));
+  answer.placeholder = "Write your answer";
+  answer.setAttribute("aria-label", row.question);
+
+  const copyButton = el("button", "icon");
+  setIcon(copyButton, "copy-icon");
+  copyButton.title = "Copy answer";
+  copyButton.setAttribute("aria-label", "Copy answer");
+  copyButton.disabled = !row.answer;
+  answer.addEventListener("input", () => { copyButton.disabled = !answer.value; });
+  copyButton.addEventListener("click", async event => {
+    event.stopPropagation();
+    if (!await copy(answer.value)) return;
+    setIcon(copyButton, "done-icon");
+    setTimeout(() => setIcon(copyButton, "copy-icon"), 1200);
+  });
+
+  const line = el("div", "line");
+  line.tabIndex = 0;
+  line.setAttribute("aria-expanded", "false");
+  const question = el("span", "q", row.question);
+  if (row.required) question.append(el("span", "req", " *"));
+  line.append(question, copyButton);
+
+  const body = el("div", "body");
+  body.hidden = true;
+  const toggle = () => {
+    body.hidden = !body.hidden;
+    node.classList.toggle("open", !body.hidden);
+    line.setAttribute("aria-expanded", String(!body.hidden));
+  };
+  line.addEventListener("click", toggle);
+  line.addEventListener("keydown", event => {
+    if (event.target === line && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      toggle();
+    }
+  });
+
+  const meta = el("div", "meta");
+  meta.append(el("span", "m", row.wording ? "matched: \u201c" + row.wording + "\u201d" : "nothing close in your answers file"));
+  const chip = el("span", "chip " + status, row.score.toFixed(2));
+  chip.title = WORDS[status];
+  chip.setAttribute("aria-label", row.score.toFixed(2) + " " + WORDS[status]);
+  meta.append(chip);
+  if (row.entry_id !== null && !row.exact) {
+    [["accept", "\u2713", "Accept match"], ["reject", "\u2717", "Reject match"]].forEach(([action, mark, title]) => {
+      const vote = el("button", "vote", mark);
+      vote.title = title;
+      vote.setAttribute("aria-label", title);
+      vote.addEventListener("click", async () => {
+        showError("");
+        const saved = await api("/api/feedback", {action, question: row.question, entry_id: row.entry_id, score: row.score});
+        if (!saved) return;
+        meta.querySelectorAll(".vote").forEach(other => other.classList.remove("on"));
+        vote.classList.add("on");
+      });
+      meta.append(vote);
+    });
+  }
+  body.append(meta);
+  if (row.options.length) {
+    const options = el("div", "opts");
+    row.options.forEach(option => options.append(el("span", option === row.picked_option ? "opt on" : "opt", option)));
+    body.append(options);
+  }
+  body.append(answer);
+  node.append(line, body);
+  return node;
+}
+
+async function review() {
+  showError("");
+  const select = byId("profile");
+  const data = await api("/api/review", {input: byId("input").value, profile: select.value || null});
+  if (!data) {
+    byId("cards").replaceChildren();
+    byId("summary").textContent = "";
+    return;
+  }
+  const chosen = select.value;
+  select.replaceChildren(el("option", "", "default profile"));
+  select.firstChild.value = "";
+  data.profiles.forEach(id => select.append(el("option", "", id)));
+  select.value = data.profiles.includes(chosen) ? chosen : "";
+  byId("cards").replaceChildren(...data.rows.map(card));
+  const unsure = data.rows.filter(row => row.unsure).length;
+  byId("summary").textContent = [data.rows.length + " questions, " + unsure + " to check", ...data.notes].join(" \u00b7 ");
+}
+
+let items = [];
+let entries = [];
+let filter = "all";
+const selected = new Set();
+const shown = () => items.filter(item => filter === "all" || item.list === filter);
+
+function setItems(lists) {
+  items = ["accepted", "rejected"].flatMap(list => lists[list].map(item => ({...item, list})));
+  selected.clear();
+  table();
+}
+
+function table() {
+  byId("table").replaceChildren(...shown().map(item => {
+    const tr = el("tr");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = selected.has(item);
+    box.setAttribute("aria-label", "Select: " + item.question);
+    box.addEventListener("change", () => {
+      box.checked ? selected.add(item) : selected.delete(item);
+      bar();
+    });
+    const pick = el("select");
+    pick.setAttribute("aria-label", "Entry for: " + item.question);
+    const ids = entries.map(entry => entry.id);
+    if (item.entry && !ids.includes(item.entry)) ids.push(item.entry);
+    pick.append(el("option", "", "new question"));
+    pick.firstChild.value = "";
+    ids.forEach(id => pick.append(el("option", "", id)));
+    pick.value = item.entry || "";
+    pick.addEventListener("change", async () => {
+      if (!pick.value) return;
+      showError("");
+      const lists = await api("/api/feedback", {action: "assign", question: item.question, entry_id: pick.value});
+      if (lists) setItems(lists);
+    });
+    [box, item.question, pick, item.score.toFixed(2), item.list].forEach(value => {
+      const td = el("td");
+      td.append(value);
+      tr.append(td);
+    });
+    return tr;
+  }));
+  bar();
+}
+
+function bar() {
+  document.querySelectorAll(".act").forEach(button => { button.disabled = !selected.size; });
+  byId("all").checked = shown().length > 0 && shown().every(item => selected.has(item));
+}
+
+async function bulk(action) {
+  showError("");
+  let lists = null;
+  for (const item of [...selected]) {
+    lists = await api("/api/feedback", {action, question: item.question});
+    if (!lists) break;
+  }
+  // After a failure, show what did change, so a retry cannot undo it.
+  lists = lists || await api("/api/lists");
+  if (lists) setItems(lists);
+}
+
+function forAi() {
+  const section = (list, heading) => {
+    const rows = [...selected].filter(item => item.list === list);
+    if (!rows.length) return "";
+    return "\n\n" + heading + "\n" + rows.map(item =>
+      '- "' + item.question + '" -> ' + (item.entry || "new question") + " (" + item.score.toFixed(2) + ")").join("\n");
+  };
+  return "Update private/answers.yaml." +
+    section("accepted", "Add as variants of the entry:") +
+    section("rejected", "No good match; ask me for the answer:");
+}
+
+async function openTab(name) {
+  showError("");
+  ["review", "lists"].forEach(id => {
+    byId(id).hidden = id !== name;
+    byId("tab-" + id).classList.toggle("on", id === name);
+  });
+  if (name !== "lists") return;
+  const lists = await api("/api/lists");
+  entries = await api("/api/entries") || [];
+  if (lists) setItems(lists);
+}
+
+byId("go").addEventListener("click", review);
+byId("profile").addEventListener("change", () => { if (byId("input").value.trim()) review(); });
+byId("tab-review").addEventListener("click", () => openTab("review"));
+byId("tab-lists").addEventListener("click", () => openTab("lists"));
+document.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => {
+  filter = button.dataset.filter;
+  selected.clear();
+  document.querySelectorAll("[data-filter]").forEach(other => other.classList.toggle("on", other === button));
+  table();
+}));
+byId("all").addEventListener("change", event => {
+  shown().forEach(item => event.target.checked ? selected.add(item) : selected.delete(item));
+  table();
+});
+byId("move").addEventListener("click", () => bulk("move"));
+byId("remove").addEventListener("click", () => bulk("remove"));
+byId("copy-ai").addEventListener("click", async () => {
+  if (!await copy(forAi())) return;
+  byId("copy-ai").textContent = "Copied";
+  setTimeout(() => { byId("copy-ai").textContent = "Copy for AI"; }, 1200);
+});
+</script>
+</body>
+</html>

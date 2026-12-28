@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 note: Structure, configuration and deployment. For the file-by-file layout, read the repository.
 ---
 
@@ -42,7 +42,7 @@ The pipeline depends only on four interfaces, defined as Python `Protocol`s. Con
 | Port | Responsibility | Adapters in this repo |
 |---|---|---|
 | `Source` | Fetch raw listings and map them to the common job shape | `himalayas`, `wwr` |
-| `Storage` | Persist jobs, evaluations, sent history and runs | `sqlalchemy` (SQLite locally, Postgres on Neon in production) |
+| `Storage` | Persist jobs, evaluations, sent history, runs and tracker records | `sqlalchemy` (SQLite locally, Postgres on Neon in production) |
 | `Notifier` | Deliver a rendered message to one recipient | `smtp` |
 | `Renderer` | Turn a selection into an email body | `compact` |
 

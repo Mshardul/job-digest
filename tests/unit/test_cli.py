@@ -1,8 +1,30 @@
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import pytest
+import yaml
 
 from job_digest.cli import main
+
+PROFILE = yaml.safe_dump(
+    {
+        "user_id": "me",
+        "timezone": "Europe/Berlin",
+        "eligible_regions": ["Worldwide"],
+        "min_fit": 45,
+        "profiles": [
+            {
+                "id": "backend-lead",
+                "name": "Backend Lead",
+                "profile_version": 1,
+                "role_tiers": [{"points": 40, "titles": ["Tech Lead"]}],
+                "skills": [{"name": "Python", "weight": 10}],
+            }
+        ],
+    }
+)
 
 
 def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
@@ -66,3 +88,41 @@ def test_omitted_env_reads_ambient_github_actions(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "funnel refuses to run in GitHub Actions" in captured.err
+
+
+@pytest.mark.parametrize(
+    "argv", [["funnel"], ["explain", "1"], ["export-review"]], ids=lambda a: a[0]
+)
+def test_read_only_commands_do_not_migrate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str]
+) -> None:
+    database = tmp_path / "empty.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database}")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", PROFILE)
+    monkeypatch.chdir(Path(__file__).resolve().parents[2])
+
+    main(argv, env={})
+
+    with sqlite3.connect(database) as connection:
+        tables = connection.execute("SELECT name FROM sqlite_master").fetchall()
+    assert tables == []
+
+
+@pytest.mark.parametrize(
+    "argv", [["funnel"], ["explain", "1"], ["export-review"]], ids=lambda a: a[0]
+)
+def test_database_errors_do_not_name_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+psycopg://u:p@secret-host.invalid/db"
+    )
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", PROFILE)
+
+    assert main(argv, env={}) == 1
+
+    captured = capsys.readouterr()
+    assert "secret-host" not in captured.out + captured.err
+    assert "database error" in captured.err

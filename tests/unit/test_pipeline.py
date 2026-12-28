@@ -535,3 +535,23 @@ def test_wwr_jobs_reach_every_profile_and_duplicates_are_skipped(
     for _to, email in notifier.sent:
         assert email.text.count("Northwind Labs") == 1
         assert "via We Work Remotely" in email.text
+
+
+def test_rescoring_keeps_a_sent_job_marked_sent(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch)
+    job = store.find_job("https://example.test/jobs/job-1")
+    assert job is not None and job.id is not None
+    before = store.get_evaluation("me", "backend-lead", job.id)
+    assert before is not None and before.status == "sent"
+
+    bumped = yaml.safe_load(_profile_yaml())
+    for profile in bumped["profiles"]:
+        profile["profile_version"] = 2
+    monkeypatch.setattr(f"{__name__}._profile_yaml", lambda **_: yaml.safe_dump(bumped))
+    _run(store, monkeypatch)
+
+    after = store.get_evaluation("me", "backend-lead", job.id)
+    assert after is not None
+    assert (after.status, after.fit, after.score) == ("sent", before.fit, before.score)

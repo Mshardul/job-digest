@@ -18,7 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed: titles were cut at any hyphen, so a role title such as `AI-native Backend Engineer` matched every AI job and `Back-End` roles were rejected.
 - Himalayas searches filter by the profile's countries; WWR place tags in titles set the region.
 - `make review` exports picked and rejected jobs per profile to CSV for tuning the scoring.
-- `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
+- Fixed: re-scoring no longer turns a sent job into an excluded one; `funnel`, `explain` and `export-review` no longer run migrations, and their database errors no longer print the host.
+- `job-digest tracker`: a local page to mark emailed jobs good or bad and follow each application; `job-digest feedback` counts the marks. Adds three tables.\n- `job-digest wingman-web`: a local page that matches a form's questions to your prepared answers, with lists of accepted and rejected matches.\n- `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
 - We Work Remotely source (Back-End and DevOps feeds); a job listed by two sources is sent once.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.
 - Job pages are stored in batches as they arrive. A row that cannot be stored is skipped and reported; the rest of the page is kept.

@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 note: Source of truth. Every decision goes through this file first.
 ---
 
@@ -34,6 +34,7 @@ The goal is a list short enough to read over coffee: at most ten jobs per profil
 - Four public sources: Himalayas, Jobicy, RemoteOK and We Work Remotely (§4).
 - One compact daily email per enabled profile, sent in the morning of the profile's timezone, all to the same recipient (`NOTIFY_TO`).
 - Every fetched job is stored, and every profile's status and score for that job are stored, so past decisions can be inspected.
+- A local job tracker page for the jobs that were emailed (§13).
 - Zero cost: every component runs on a free tier.
 
 ### 2.2 Out of scope for v1
@@ -444,6 +445,9 @@ Source-provided strings whose length is not under our control are stored as text
 | `job_evaluations` | Per `user_id` + `profile_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
 | `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
 | `fill_attempts` | One row per job per Wingman fill run (WINGMAN §6); written only by `job-digest fill` |
+| `job_status` | Per `user_id` + job: current application status, optional note, updated time (§13) |
+| `job_status_history` | One row per status change: `user_id`, job, status, changed time |
+| `job_verdicts` | Per `user_id` + `profile_id` + job: good or bad, updated time |
 | `runs` | One row per run: start/end time, outcome, per-source fetch stats (counts, HTTP status, duration), the funnel (§10.5), counts per status |
 
 `profile_job_matches`, `job_evaluations` and `sent_history` use the primary key `(user_id, profile_id, job_id)`. `source_job_id` is stored as text because some sources, including Himalayas, use a full listing URL as the id.
@@ -508,8 +512,11 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
 | `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
 | `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (WINGMAN §5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
+| `job-digest wingman-web [--port N] [--answers PATH]` | Serves the Wingman page on `127.0.0.1` (WINGMAN §5.1). Local only: refuses to run inside GitHub Actions |
 | `job-digest fill JOB [JOB ...] [--live] [--answers PATH]` | Fills the application form of each stored job in one browser session; dry run unless `--live`. Never submits (WINGMAN §6). Local only: refuses to run inside GitHub Actions |
 | `job-digest fill-stats` | Prints fill attempts and outcomes per host and per company (WINGMAN §6). Local only: refuses to run inside GitHub Actions |
+| `job-digest tracker [--port N]` | Serves the job tracker page on `127.0.0.1` (§13). Local only: refuses to run inside GitHub Actions |
+| `job-digest feedback [--profile ID ...]` | Prints each profile's good and bad verdict counts by score band, role tier and matched skill (§13.3). Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
 | `make validate` | Check the profile and local config |
 | `make fetch` | Fetch Himalayas and store the pages |
@@ -518,8 +525,56 @@ Alerts are separate from the digest and never appear in it.
 | `make dry-run` | `validate` + `fetch` + `preview` |
 | `make run` | `validate` + `fetch --enabled` + `send`. A partial fetch still runs `send`, then the target exits non-zero |
 
-Migrate runs inside `fetch`, `preview` and `send`. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
+Migrate runs inside `fetch`, `preview`, `send` and `tracker`. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
 
 On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. A value already set in the shell wins over `.env`, so one run can be overridden. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
 Further read-only commands for querying stored data are added as needed. Any command that prints job content refuses to run inside GitHub Actions.
+
+## 13. Job tracker
+
+A local page to record which emailed jobs were good matches and where each application stands. Its data stays in the database.
+
+### 13.1 Page
+
+`job-digest tracker` prints a link with a per-run token and serves one table, newest first, with one row for each job sent to each profile. Jobs already in sent history appear without any marking. Jobs that were never emailed are not listed and cannot be added.
+
+| Column | Content |
+|---|---|
+| Sent | Date, in the profile's timezone |
+| Profile | Profile name |
+| Job | Title linked to the apply page, and company |
+| Score | Stored score, `–` if it is no longer stored |
+| Verdict | Good, bad or blank |
+| Status | One of §13.2 |
+| Applied | Days since the status last became `applied`; `–` if it never did, or if the status is now `new`, `saved` or `skipped` |
+| Note | Optional free text, at most 500 characters |
+
+The table filters by profile, status and verdict. A change saves at once, and the row shows that it saved or why it did not. Job text is shown as text, never as markup, and only `http(s)` links are clickable.
+
+### 13.2 Verdict and status
+
+Verdict and status are independent: a good match may be skipped without counting against scoring.
+
+- **Verdict** belongs to a profile and a job, because it tunes that profile.
+- **Status** and **note** belong to the job, because the owner applies once. A job sent to two profiles shows the same status and note in both rows.
+
+| Status | Meaning |
+|---|---|
+| `new` | Emailed, not acted on (default) |
+| `saved` | Want to apply |
+| `applied` | Application sent |
+| `interviewing` | Any round |
+| `offer` | Offer received |
+| `accepted` | Offer taken |
+| `skipped` | Decided not to apply, or the posting closed first |
+| `rejected` | The company said no |
+| `withdrawn` | Pulled out, or declined the offer |
+
+Any status can be set from any other. Each change is kept with its date. These statuses are separate from the pipeline statuses in §10.2.
+
+### 13.3 Feedback report
+
+`job-digest feedback` counts good and bad verdicts for each profile by score band, role tier and matched skill, to guide tuning. It changes no score or setting.
+
+Not included: buttons in the email, a hosted page, interview rounds, contacts, reminders, documents and salary negotiation.

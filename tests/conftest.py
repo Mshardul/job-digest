@@ -19,5 +19,6 @@ def hermetic_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in AMBIENT_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     for name in list(os.environ):
-        if name.startswith("JOB_DIGEST_"):
+        # Names the throwaway test database; the Postgres tests read it.
+        if name.startswith("JOB_DIGEST_") and name != "JOB_DIGEST_TEST_POSTGRES_URL":
             monkeypatch.delenv(name, raising=False)

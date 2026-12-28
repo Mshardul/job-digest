@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 note: Append-only log of decisions. New entries go at the bottom.
 ---
 
@@ -106,3 +106,15 @@ The owner reviews and submits every form, and counts per host and company show v
 ## 2026-12-24 — Fill attempts are recorded in the database
 
 Per-host and per-company statistics are plain SQL on stored attempts. Fill uses its own WINGMAN_DATABASE_URL, equal to DATABASE_URL today, so the databases can split later.
+
+## 2026-12-28 — Answer forms in a local page before filling them
+
+Copying prepared answers works on any form without typing into sites or per-site adapters, and each review improves the answers file.
+
+## 2026-12-28 — Read Greenhouse questions through its public job API
+
+The API returns questions and options without login, so no page is scraped and no parser for the hosted page needs maintaining.
+
+## 2026-12-28 — Track sent jobs in a separate local page
+
+Verdicts give real data for tuning scores. A separate command keeps the database away from prepared answers and can later be hosted.

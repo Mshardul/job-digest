@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CollectedQuestion(BaseModel):
@@ -19,6 +19,7 @@ class CollectedQuestion(BaseModel):
         "text", "textarea", "select", "radio", "checkbox", "file", "other"
     ]
     required: bool
+    options: list[str] = Field(default_factory=list)
 
 
 def write_questions(
@@ -35,6 +36,8 @@ def write_questions(
             merged[question.label] = question
     for question in questions:
         merged.setdefault(question.label, question)
-    payload = {"questions": [q.model_dump() for q in merged.values()]}
+    payload = {
+        "questions": [q.model_dump(exclude_defaults=True) for q in merged.values()]
+    }
     path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
     return path

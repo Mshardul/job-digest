@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 note: Task-oriented steps for running your own copy.
 ---
 
@@ -251,6 +251,8 @@ Do this locally, never in Actions: the commands print job content, so they refus
 
 To see why one job scored as it did, run `uv run job-digest explain <job id or URL>`. To see the counts of recent runs, run `uv run job-digest funnel`. Both are local only.
 
+**Mark the jobs you were sent.** `uv run job-digest tracker` prints a link to a page listing every emailed job: mark each good or bad, set where the application stands and add a note. `uv run job-digest feedback` then counts your good and bad marks by score band, role tier and skill, to guide step 3. Run `tracker` once before the first `feedback`, as it creates the tables. The tracker updates the database schema when it starts, so with your real database, first run it only after that change is on `main`; otherwise the scheduled run fails.
+
 Signs to look for: many jobs excluded as `role` means your tiers are too narrow; an empty email with plenty of fetched jobs usually means `min_fit` is too high.
 
 ---
@@ -280,6 +282,8 @@ Wingman answers application-form questions from your own handbook of prepared an
 5. You fill the form and submit it yourself. Wingman never does.
 
 Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
+
+**Web page.** `uv run job-digest wingman-web` prints a link to open. Paste either questions, one per line, or the form's HTML: in the browser's developer tools, right-click the element that holds the form, then Copy, then Copy outerHTML. For a form in several steps, do this once per step. Ticked and crossed matches appear under Feedback lists; use Copy for AI to hand them to an agent that updates your answers file.
 
 **Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` refuses any host that is not on its allowlist.
 

@@ -25,6 +25,13 @@ from tests.integration.storage_contract import (
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
     assert_sent_job_keys_per_profile,
+    assert_sent_rows_defaults,
+    assert_sent_rows_order_and_user,
+    assert_sent_rows_unscored,
+    assert_sent_rows_utc,
+    assert_tracking_history,
+    assert_tracking_partial_update,
+    assert_tracking_shared_verdict_not,
 )
 
 
@@ -44,6 +51,9 @@ def test_migrate_fresh_database(temp_db: str) -> None:
     assert "sent_history" in tables
     assert "runs" in tables
     assert "profile_job_matches" in tables
+    assert "job_status" in tables
+    assert "job_status_history" in tables
+    assert "job_verdicts" in tables
     engine.dispose()
 
 
@@ -360,3 +370,31 @@ def test_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> N
 
 def test_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_find_job_by_id_or_url(store, sample_job)
+
+
+def test_sent_rows_defaults(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_defaults(store, sample_job)
+
+
+def test_sent_rows_order_and_user(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_order_and_user(store, sample_job)
+
+
+def test_sent_rows_unscored(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_unscored(store, sample_job)
+
+
+def test_sent_rows_utc(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_rows_utc(store, sample_job)
+
+
+def test_tracking_history(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_tracking_history(store, sample_job)
+
+
+def test_tracking_shared_verdict_not(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_tracking_shared_verdict_not(store, sample_job)
+
+
+def test_tracking_partial_update(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_tracking_partial_update(store, sample_job)

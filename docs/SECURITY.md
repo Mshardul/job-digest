@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 note: Privacy and security guards. Every guard listed here is in place.
 ---
 
@@ -58,6 +58,7 @@ Agents working in this repository must not read private files.
 - **Content commands refuse in Actions:** `dry-run` and any other command that prints job content detect GitHub Actions (`GITHUB_ACTIONS=true`) and exit with an error. A local `run` may list source job ids that failed to store; in Actions `run` prints only the failure count.
 - **Validate output in Actions:** `validate-profile` prints only generic success or failure plus warning and error counts. It does not print profile ids, names, or other profile detail.
 - **Startup failures:** a failed migration or database connection logs the exception class only and exits 1. The connection string is never printed.
+- **Local pages (Wingman, job tracker):** each server listens on `127.0.0.1` only, checks the `Host` header and requires a per-run token, so other web pages cannot read the answers or the tracked jobs.
 - **Leak test:** a test runs the pipeline on fixtures with sample profiles and fails the build if any profile value or address appears in captured log output.
 
 ## 3. Fork owners

@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 note: Source of truth for Wingman. Reasons for decisions are in DECISIONS.md.
 ---
 
@@ -16,9 +16,10 @@ This file follows the same rules as [SPEC.md](SPEC.md): code follows it, and any
 - A bank of the questions application forms most often ask, each with a prepared answer, in the private folder (§2).
 - A Claude skill, `wingman`, that takes a form's questions as pasted text or a screenshot the owner took, returns the matching prepared answers, and adds a new entry when a question has no answer yet.
 - A small collector script that gathers the first set of questions from application forms, once per source (§4). It has no source adapter yet.
+- A local web page, `job-digest wingman-web` (§5.1), that turns a form into questions with prepared answers to copy, and collects match feedback.
 - A command, `job-digest answer`, that matches pasted questions to the answers file with plain text matching and no model (§5). The skill is an optional extra; the command does not need it.
 
-Not in scope yet: filling forms, logging in, submitting, fetching a page during an application, tailored text per job, tracking applications, and choosing which jobs to apply to. These come later, one at a time, each added here first:
+Not in scope yet: filling forms, logging in, submitting, fetching a page during an application (other than reading the questions behind a link pasted into the web page), tailored text per job, tracking applications, and choosing which jobs to apply to. These come later, one at a time, each added here first:
 
 | Step | What | Needs |
 |---|---|---|
@@ -62,6 +63,7 @@ A load error names the entry id and never echoes an answer. The file is plain YA
 
 - **Himalayas:** denied. Its terms forbid automated tools and its robots.txt disallows `/apply`.
 - **We Work Remotely:** no collector adapter. Its robots.txt allows job pages but disallows `/job-seekers/account/`. The "Apply now" button on a listing leads to `/job-seekers/account/register`, an account sign-up page on that disallowed path, and the collector never logs in. No application form is reachable. A keyword scan of the terms page for scraping, crawling and automation found no prohibition, but the page was not read in full.
+- **Greenhouse:** questions come from the public Job Board API, `GET boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}?questions=true`, with no login. Its robots.txt disallows only `/embed/`. The API docs describe it for building careers pages and state no restriction on others reading it. MyGreenhouse accounts are never used; their user agreement bans automated access.
 
 ## 5. Answer command
 
@@ -79,9 +81,29 @@ A load error names the entry id and never echoes an answer. The file is plain YA
 
 The command prints a final line with the three counts. Logs carry counts only.
 
+## 5.1 Web page
+
+`job-digest wingman-web [--port 8765] [--answers PATH]` serves a page on the owner's machine. It prints the answers, so it refuses to run when `GITHUB_ACTIONS=true`.
+
+**Input.** One box, three kinds of input, detected automatically.
+
+| Input | How it is read |
+|---|---|
+| Questions as text | One per line, as `answer` reads them |
+| HTML copied from the developer tools | Parsed locally for labels, field types, required flags and options. Nothing is fetched. Options of custom dropdowns may be missing until opened, and a form inside an iframe must be copied from inside the frame |
+| Form link | Questions are read from a supported platform (§4). Greenhouse only |
+
+The parser never keeps a field's value. Pasted HTML is never rendered or run.
+
+**Review view.** A profile picker, then one compact row per question, in form order. A closed row shows the question and a copy icon, which copies what the answer box holds. An opened row shows the closest stored wording, a score chip (number only; its colour gives the status), a tick and a cross, the options with the matched one highlighted, and an editable answer box. Edits are never saved. A score below the match line still shows the closest answer, marked as unsure. With no words in common there is no closest entry. An exact match has no tick or cross.
+
+**Feedback view.** One table, filtered by All, Accepted or Rejected, with a checkbox, the question, an entry picker, the score and the list. Ticked matches are Accepted (candidates to add as variants). Crossed matches, and questions with no closest entry, are Rejected; picking an entry moves a row to Accepted. Checked rows can be copied as instructions for an AI agent, moved to the other list, or removed. A row drops off once its question matches exactly. The lists are `private/review/accepted.yaml` and `rejected.yaml`, holding question wording, entry id and score, never an answer. The page never writes `answers.yaml`.
+
+**Safety.** The server listens on `127.0.0.1` only, checks the `Host` header and requires a token made for that run. Logs carry counts only.
+
 ## 6. Form filling (step 5)
 
-The fill core knows nothing about a site. Each host is an adapter (§4 shape) that reads the form and acts on it. Hosts are added one at a time, each after its terms check; none is committed here.
+No host adapter exists and filling is not being built now. The fill core knows nothing about a site. Each host is an adapter (§4 shape) that reads the form and acts on it. Hosts are added one at a time, each after its terms check; none is committed here.
 
 **Where and how it runs**
 - Each host passes the ARCHITECTURE §3.3 terms check and the robots.txt check (§4) first. Terms that forbid automation mean no filling on that host.
@@ -143,6 +165,7 @@ A separate module, `job_digest.wingman.humanizer`, so it can later move out of W
 ```
 src/job_digest/wingman/
     answers.py  matcher.py  questions.py  guards.py  collector.py  collect.py
+    web/              the web page (§5.1)
     humanizer/        (step 5) pure timing policy; imports nothing from job_digest or Playwright
     fill/             (step 5) form filling; uses the humanizer and the guards
         session.py  blockers.py  options.py  config.py  report.py  evidence.py  store.py  stats.py  runner.py
@@ -154,7 +177,7 @@ Wingman stays in this repository for now. It is a subpackage with optional depen
 
 **Deferred (each needs a section here first)**
 - **Embedding matching.** Only if `unmatched.yaml` shows real misses of the plain-text matcher. It would sit behind an optional dependency group, use a small local model (never SentenceTransformers, because of its size), and have thresholds tuned on a labelled set of the owner's questions.
-- **Dashboard.** A local Streamlit dashboard for editing answers, triaging `unmatched.yaml` and viewing runs. Until then answers are edited in the YAML file.
+- **Editing answers in the web page.** Answers are edited in the YAML file.
 - **Login kept across runs** for the fill stage; today a login lasts one run (§6).
 - **Tailored text, tracking, job choice** (steps 2 to 4 in §1).
 - **Comment-safe YAML writes** (`ruamel.yaml`), only if Wingman starts editing the answers file.

@@ -65,7 +65,7 @@ def _similarity(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / len(a | b)
 
 
-def _answer_for(entry: AnswerEntry, profile: str | None) -> str:
+def answer_for(entry: AnswerEntry, profile: str | None) -> str:
     if profile is not None and profile in entry.profiles:
         return entry.profiles[profile]
     return entry.answer
@@ -114,18 +114,18 @@ def match_question(
 
     outcome: Outcome = "match" if score >= MATCH_THRESHOLD else "unsure"
     if outcome == "match":
-        answer = _answer_for(entry, profile)
+        answer = answer_for(entry, profile)
         for (other_score, _), other in scored:
             if other is entry or abs(other_score - score) > 1e-9:
                 continue
-            if _answer_for(other, profile) != answer:
+            if answer_for(other, profile) != answer:
                 outcome = "unsure"
                 break
-    answer_out = _answer_for(entry, profile) if outcome == "match" else None
+    answer_out = answer_for(entry, profile) if outcome == "match" else None
     return MatchResult(question, outcome, score, entry.id, wording, answer_out)
 
 
-def _key(question: str) -> str:
+def question_key(question: str) -> str:
     return " ".join(sorted(normalize_tokens(question)))
 
 
@@ -139,12 +139,12 @@ def record_unmatched(path: Path, results: list[MatchResult]) -> int:
     if path.exists():
         loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         existing = list(loaded.get("unmatched", []))
-    seen = {_key(str(item.get("question", ""))) for item in existing}
+    seen = {question_key(str(item.get("question", ""))) for item in existing}
     added = 0
     for result in results:
         if result.outcome == "match":
             continue
-        key = _key(result.question)
+        key = question_key(result.question)
         if not key or key in seen:
             continue
         seen.add(key)

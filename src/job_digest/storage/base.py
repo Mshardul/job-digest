@@ -38,6 +38,41 @@ class SentRecord(BaseModel):
     run_id: int
 
 
+TrackStatus = Literal[
+    "new",
+    "saved",
+    "applied",
+    "interviewing",
+    "offer",
+    "accepted",
+    "skipped",
+    "rejected",
+    "withdrawn",
+]
+Verdict = Literal["good", "bad"]
+
+
+class SentRow(BaseModel):
+    """One job sent to one profile, with what the owner recorded about it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    profile_id: str
+    job_id: int
+    sent_at: datetime
+    title: str
+    company: str
+    apply_url: str
+    score: int | None
+    matched_tier: int | None
+    skills: list[str]
+    verdict: Verdict | None
+    status: TrackStatus
+    note: str
+    applied_at: datetime | None
+
+
 class JobStoreFailure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -137,6 +172,30 @@ class Storage(Protocol):
 
     def sent_job_keys(self, user_id: str, profile_id: str) -> set[tuple[str, str, str]]:
         """(source, company_normalized, title_normalized) of every sent job."""
+        ...
+
+    def sent_rows(self, user_id: str) -> list[SentRow]:
+        """Every sent job of a user, newest first."""
+        ...
+
+    def set_verdict(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_id: int,
+        verdict: Verdict | None,
+        at: datetime,
+    ) -> None: ...
+
+    def set_tracking(
+        self,
+        user_id: str,
+        job_id: int,
+        status: TrackStatus | None,
+        note: str | None,
+        at: datetime,
+    ) -> None:
+        """Change what is given; ``None`` keeps the stored value."""
         ...
 
     def start_run(self) -> RunRecord: ...

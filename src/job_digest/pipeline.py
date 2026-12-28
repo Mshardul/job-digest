@@ -334,18 +334,20 @@ def run_pipeline(
                     by_gate = funnel["excluded_by_gate"]
                     if isinstance(by_gate, dict):
                         by_gate[reason] = int(by_gate.get(reason, 0)) + 1
-                    status_counts["excluded"] = status_counts.get("excluded", 0) + 1
-                    evaluations.append(
-                        _evaluation(
-                            profile,
-                            job,
-                            now,
-                            status="excluded",
-                            score=None,
-                            reason=reason,
-                            region_source=region_source,
+                    # A sent job keeps the status and score it was sent with.
+                    if job.id not in sent_ids:
+                        status_counts["excluded"] = status_counts.get("excluded", 0) + 1
+                        evaluations.append(
+                            _evaluation(
+                                profile,
+                                job,
+                                now,
+                                status="excluded",
+                                score=None,
+                                reason=reason,
+                                region_source=region_source,
+                            )
                         )
-                    )
                 else:
                     result = score_job(job, profile)
                     _inc(funnel, "scored")

@@ -1,7 +1,7 @@
 ---
 role: plan
 created: 2026-11-16
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 status: open
 note: Open work only. Finished work is deleted from here; git history keeps it.
 ---
@@ -12,19 +12,17 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 
 ## Next, in order
 
-1. **Operator alerts** (SPEC §11).
+1. **Wingman web page** (WINGMAN §5.1). Steps are in [the web page plan](superpowers/plans/2026-12-28-wingman-web-ui.md).
+2. **Operator alerts** (SPEC §11).
    - Email `ALERT_TO` when a source returns zero jobs for 3 runs in a row (`alerts.silent_runs`), a migration fails, or the database is unreachable; then fail the workflow.
    - Add the `alerts.silent_runs` setting and its environment override to the settings and tests.
-2. **Dedupe, in small steps alongside alerts** (SPEC §5.4). Each step is switched on source by source as it proves itself.
+3. **Dedupe, in small steps alongside alerts** (SPEC §5.4). Each step is switched on source by source as it proves itself.
    - **Now:** merge copies of one job, keep the richest, fill `also_on`, and show it in the email. Today a copy is skipped instead, per profile and only across sources, and a Himalayas copy always wins.
    - **Now:** a local, read-only `dupes` report listing near-duplicate pairs across stored jobs, to measure misses and false merges before changing rules. Add the command to SPEC §12 first.
    - **Later:** better company and title normalization with a fixture set of true and false pairs.
    - **Later:** same-source reposts. SPEC §5.4 has no same-source condition, so a "same title, different location" pair from one source would merge; decide the rule and write it in SPEC first.
    - **Much later:** closed-job detection (SPEC §5.5), after a trial shows which sources return a complete feed.
-3. **Jobicy and RemoteOK** (SPEC §4), once the merge covers them, so one job does not arrive twice. Trial each source first; record the findings in SPEC §4.1.
-4. **Wingman.** Detailed steps are in [the Wingman plan](superpowers/plans/2026-12-23-wingman.md).
-   - Build the fill code from the fill plan, [2026-12-24-wingman-fill.md](superpowers/plans/2026-12-24-wingman-fill.md).
-   - First collector adapter: wait until there are real forms and a host passes the terms check.
+4. **Jobicy and RemoteOK** (SPEC §4), once the merge covers them, so one job does not arrive twice. Trial each source first; record the findings in SPEC §4.1.
 5. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
 
 ## Open work, not yet scheduled
@@ -50,8 +48,9 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 - **Pay:** pay-based scoring, with currency conversion.
 - **Eligibility:** an LLM check for jobs whose regions are unknown.
 - **Wingman:** tailored text, application tracking, job choice, form filling, and a smarter yes/no meaning check. See WINGMAN §1 and §8.
+- **Wingman online:** use the page from a phone or a machine without the project, open only to the repository owner's GitHub account. Answers and feedback lists would move to a database. Hosting and login are undecided.
+- **Wingman fill:** the `fill` command, `fill-stats` and host adapters ([fill plan](superpowers/plans/2026-12-24-wingman-fill.md)); a collector adapter once there are real forms and a host passes the terms check.
 - **Outreach:** a separate project (browser extension) that drafts cold emails for the job page being viewed. Not part of this repository.
-- **Calibration tooling:** a `label <job> good|bad` command to build a labelled set for tuning weights.
 - **Liveness:** a pre-send check that the apply link still works, for the selected jobs only.
 - **Profile tooling:** generate a profile from a personal facts file; a company-geography preference; a UI to create and edit profiles.
 - **Overlap:** flag jobs that appear under several of a user's profiles, and show which profiles overlap most.

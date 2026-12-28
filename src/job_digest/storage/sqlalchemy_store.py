@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy import or_, select
 
@@ -16,7 +17,10 @@ from job_digest.storage.base import (
     JobStoreFailure,
     RunRecord,
     SentRecord,
+    SentRow,
+    TrackStatus,
     UpsertJobsResult,
+    Verdict,
 )
 from job_digest.storage.connection import (
     create_engine_with_retry,
@@ -26,7 +30,10 @@ from job_digest.storage.connection import (
 from job_digest.storage.schema import ensure_schema
 from job_digest.storage.tables import (
     JobEvaluationTable,
+    JobStatusHistoryTable,
+    JobStatusTable,
     JobTable,
+    JobVerdictTable,
     ProfileJobMatchTable,
     RunTable,
     SentHistoryTable,
@@ -35,14 +42,15 @@ from job_digest.storage.tables import (
 
 
 class SQLAlchemyStore:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, migrate: bool = True) -> None:
         self._settings = settings
         database_url = os.getenv("DATABASE_URL")
         if not database_url:
             raise RuntimeError("DATABASE_URL not set")
         self._engine = create_engine_with_retry(database_url)
         maybe_warmup(self._engine, settings)
-        ensure_schema(database_url)
+        if migrate:
+            ensure_schema(database_url)
 
     def upsert_jobs(self, jobs: Iterable[Job]) -> UpsertJobsResult:
         batch = _dedupe_jobs(list(jobs))
@@ -429,6 +437,156 @@ class SQLAlchemyStore:
                 )
             )
             return {(row[0], row[1], normalize_title(row[2])) for row in rows}
+
+    def sent_rows(self, user_id: str) -> list[SentRow]:
+        with session_scope(self._engine) as session:  # type: Session
+            sent = session.execute(
+                select(SentHistoryTable, JobTable)
+                .join(JobTable, JobTable.id == SentHistoryTable.job_id)
+                .where(SentHistoryTable.user_id == user_id)
+                .order_by(SentHistoryTable.sent_at.desc(), JobTable.id.desc())
+            ).all()
+            # A subquery, not an id list, which would outgrow the parameter limit.
+            sent_ids = select(SentHistoryTable.job_id).where(
+                SentHistoryTable.user_id == user_id
+            )
+            evaluations = {
+                (row.profile_id, row.job_id): row
+                for row in session.execute(
+                    select(JobEvaluationTable).where(
+                        JobEvaluationTable.user_id == user_id,
+                        JobEvaluationTable.job_id.in_(sent_ids),
+                    )
+                ).scalars()
+            }
+            verdicts = {
+                (row.profile_id, row.job_id): row.verdict
+                for row in session.execute(
+                    select(JobVerdictTable).where(JobVerdictTable.user_id == user_id)
+                ).scalars()
+            }
+            tracked = {
+                row.job_id: row
+                for row in session.execute(
+                    select(JobStatusTable).where(JobStatusTable.user_id == user_id)
+                ).scalars()
+            }
+            # Oldest first, so the latest application wins.
+            applied = {
+                row.job_id: self._ensure_utc(row.changed_at)
+                for row in session.execute(
+                    select(JobStatusHistoryTable)
+                    .where(
+                        JobStatusHistoryTable.user_id == user_id,
+                        JobStatusHistoryTable.status == "applied",
+                    )
+                    .order_by(JobStatusHistoryTable.id)
+                ).scalars()
+            }
+            rows: list[SentRow] = []
+            for record, job in sent:
+                key = (record.profile_id, record.job_id)
+                evaluation = evaluations.get(key)
+                # Older runs overwrote sent jobs with an empty, zero evaluation.
+                if evaluation is not None and not evaluation.score_breakdown:
+                    evaluation = None
+                state = tracked.get(record.job_id)
+                rows.append(
+                    SentRow.model_validate(
+                        {
+                            "user_id": user_id,
+                            "profile_id": record.profile_id,
+                            "job_id": record.job_id,
+                            "sent_at": self._ensure_utc(record.sent_at),
+                            "title": job.title,
+                            "company": job.company,
+                            "apply_url": job.apply_url,
+                            "score": evaluation.score if evaluation else None,
+                            "matched_tier": (
+                                evaluation.score_breakdown.get("matched_tier")
+                                if evaluation
+                                else None
+                            ),
+                            "skills": [
+                                str(item["name"])
+                                for item in (
+                                    evaluation.matched_skills if evaluation else []
+                                )
+                                if item.get("name")
+                            ],
+                            "verdict": verdicts.get(key),
+                            "status": state.status if state else "new",
+                            "note": state.note if state else "",
+                            "applied_at": applied.get(record.job_id),
+                        }
+                    )
+                )
+            return rows
+
+    def set_verdict(
+        self,
+        user_id: str,
+        profile_id: str,
+        job_id: int,
+        verdict: Verdict | None,
+        at: datetime,
+    ) -> None:
+        with session_scope(self._engine) as session:  # type: Session
+            row = session.get(JobVerdictTable, (user_id, profile_id, job_id))
+            if verdict is None:
+                if row:
+                    session.delete(row)
+            elif row:
+                row.verdict = verdict
+                row.updated_at = at
+            else:
+                session.add(
+                    JobVerdictTable(
+                        user_id=user_id,
+                        profile_id=profile_id,
+                        job_id=job_id,
+                        verdict=verdict,
+                        updated_at=at,
+                    )
+                )
+
+    def set_tracking(
+        self,
+        user_id: str,
+        job_id: int,
+        status: TrackStatus | None,
+        note: str | None,
+        at: datetime,
+    ) -> None:
+        with session_scope(self._engine) as session:  # type: Session
+            row = session.get(JobStatusTable, (user_id, job_id))
+            previous = row.status if row else "new"
+            status = status or cast(TrackStatus, previous)
+            if note is None:
+                note = row.note if row else ""
+            if row:
+                row.status = status
+                row.note = note
+                row.updated_at = at
+            else:
+                session.add(
+                    JobStatusTable(
+                        user_id=user_id,
+                        job_id=job_id,
+                        status=status,
+                        note=note,
+                        updated_at=at,
+                    )
+                )
+            if status != previous:
+                session.add(
+                    JobStatusHistoryTable(
+                        user_id=user_id,
+                        job_id=job_id,
+                        status=status,
+                        changed_at=at,
+                    )
+                )
 
     def start_run(self) -> RunRecord:
         with session_scope(self._engine) as session:  # type: Session

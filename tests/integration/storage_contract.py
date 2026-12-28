@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
 
 from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
+from job_digest.storage.connection import session_scope
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
+from job_digest.storage.tables import JobStatusHistoryTable
 
 
 def assert_job_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
@@ -432,3 +436,158 @@ def assert_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> Non
     assert store.find_job("https://example.test/nothing") is None
     assert store.find_job("") is None
     assert store.find_job("9" * 30) is None
+
+
+def _day(day: int) -> datetime:
+    return datetime(2026, 1, day, 23, 30, tzinfo=UTC)
+
+
+def _send(
+    store: SQLAlchemyStore,
+    sample_job: Job,
+    key: str = "tracked",
+    *,
+    user_id: str = "u1",
+    profile_id: str = "a",
+    sent_at: datetime | None = None,
+) -> int:
+    job = sample_job.model_copy(update={"id": None, "source_job_id": key})
+    store.upsert_jobs([job])
+    stored = store.get_job(job.source, key)
+    assert stored is not None
+    assert stored.id is not None
+    store.add_sent(
+        SentRecord(
+            user_id=user_id,
+            profile_id=profile_id,
+            job_id=stored.id,
+            sent_at=sent_at or _day(1),
+            run_id=1,
+        )
+    )
+    return stored.id
+
+
+def _evaluation_for(
+    job_id: int, breakdown: dict[str, object], score: int
+) -> JobEvaluation:
+    return JobEvaluation(
+        user_id="u1",
+        profile_id="a",
+        job_id=job_id,
+        status="sent",
+        fit=score,
+        score=score,
+        score_breakdown=breakdown,
+        matched_skills=[{"name": "Python"}, {"name": "AWS"}],
+        exclusion_reason=None,
+        region_source="source",
+        profile_version=1,
+        evaluated_at=_day(1),
+    )
+
+
+def assert_sent_rows_defaults(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job)
+
+    [row] = store.sent_rows("u1")
+
+    assert (row.job_id, row.profile_id) == (job_id, "a")
+    assert row.title == sample_job.title
+    assert row.company == sample_job.company
+    assert row.apply_url == sample_job.apply_url
+    assert (row.status, row.note, row.verdict, row.applied_at) == (
+        "new",
+        "",
+        None,
+        None,
+    )
+    assert (row.score, row.matched_tier, row.skills) == (None, None, [])
+
+    store.upsert_evaluations([_evaluation_for(job_id, {"matched_tier": 30}, 71)])
+
+    [row] = store.sent_rows("u1")
+    assert (row.score, row.matched_tier, row.skills) == (71, 30, ["Python", "AWS"])
+
+
+def assert_sent_rows_unscored(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job)
+    store.upsert_evaluations([_evaluation_for(job_id, {}, 0)])
+
+    [row] = store.sent_rows("u1")
+
+    assert (row.score, row.matched_tier, row.skills) == (None, None, [])
+
+
+def assert_tracking_history(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job)
+
+    store.set_tracking("u1", job_id, "new", "", _day(2))
+    assert _history_length(store) == 0
+
+    store.set_tracking("u1", job_id, "applied", "", _day(3))
+    store.set_tracking("u1", job_id, "applied", "x", _day(4))
+    [row] = store.sent_rows("u1")
+    assert (row.status, row.note, row.applied_at) == ("applied", "x", _day(3))
+    assert _history_length(store) == 1
+
+    store.set_tracking("u1", job_id, "saved", "x", _day(5))
+    store.set_tracking("u1", job_id, "applied", "x", _day(6))
+    [row] = store.sent_rows("u1")
+    assert row.applied_at == _day(6)
+    assert _history_length(store) == 3
+
+
+def _history_length(store: SQLAlchemyStore) -> int:
+    with session_scope(store._engine) as session:
+        return len(session.execute(select(JobStatusHistoryTable)).scalars().all())
+
+
+def assert_tracking_shared_verdict_not(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job, profile_id="a")
+    _send(store, sample_job, profile_id="b")
+
+    store.set_tracking("u1", job_id, "applied", "note", _day(2))
+    store.set_verdict("u1", "a", job_id, "good", _day(2))
+    store.set_verdict("u1", "a", job_id, "bad", _day(3))
+
+    rows = {row.profile_id: row for row in store.sent_rows("u1")}
+    assert {(r.status, r.note) for r in rows.values()} == {("applied", "note")}
+    assert (rows["a"].verdict, rows["b"].verdict) == ("bad", None)
+
+    store.set_verdict("u1", "a", job_id, None, _day(4))
+    assert {r.verdict for r in store.sent_rows("u1")} == {None}
+
+
+def assert_sent_rows_order_and_user(store: SQLAlchemyStore, sample_job: Job) -> None:
+    older = _send(store, sample_job, "older", sent_at=_day(1))
+    newer = _send(store, sample_job, "newer", sent_at=_day(2))
+    _send(store, sample_job, "other", user_id="u2", sent_at=_day(3))
+
+    assert [row.job_id for row in store.sent_rows("u1")] == [newer, older]
+
+
+def assert_sent_rows_utc(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job, sent_at=_day(1))
+    store.set_tracking("u1", job_id, "applied", "", _day(2))
+
+    [row] = store.sent_rows("u1")
+
+    assert row.sent_at.utcoffset() == timedelta(0)
+    assert row.applied_at is not None
+    assert row.applied_at.utcoffset() == timedelta(0)
+    assert (row.sent_at, row.applied_at) == (_day(1), _day(2))
+
+
+def assert_tracking_partial_update(store: SQLAlchemyStore, sample_job: Job) -> None:
+    job_id = _send(store, sample_job)
+
+    store.set_tracking("u1", job_id, None, "first", _day(2))
+    store.set_tracking("u1", job_id, "applied", None, _day(3))
+    [row] = store.sent_rows("u1")
+    assert (row.status, row.note) == ("applied", "first")
+
+    store.set_tracking("u1", job_id, None, "", _day(4))
+    [row] = store.sent_rows("u1")
+    assert (row.status, row.note, row.applied_at) == ("applied", "", _day(3))
+    assert _history_length(store) == 1

@@ -7,10 +7,13 @@ import logging
 import os
 import random
 import re
+import secrets
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from sqlalchemy.exc import SQLAlchemyError
 
 import job_digest.notifiers as notifiers
 import job_digest.renderers as renderers
@@ -24,14 +27,19 @@ from job_digest.config.env import (
 from job_digest.config.local_env import load_local_config
 from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
+from job_digest.local_server import make_server
 from job_digest.pipeline import run_pipeline
 from job_digest.redaction import setup_logging
 from job_digest.report import format_explain, format_funnel, format_job_header
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.schema import ensure_schema
+from job_digest.tracker.feedback import format_feedback
+from job_digest.tracker.server import TrackerApp
 from job_digest.wingman.answers import AnswersError, load_answers
 from job_digest.wingman.matcher import match_question, record_unmatched
+from job_digest.wingman.web.inputs import read_input
+from job_digest.wingman.web.server import App
 
 DEFAULT_ANSWERS_PATH = Path("private") / "answers.yaml"
 OUTCOMES = ("match", "unsure", "no_match")
@@ -71,6 +79,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show the funnel counts of recent runs (local only)",
     )
     funnel.add_argument("--runs", type=int, default=7, help="how many runs (default 7)")
+    tracker = subparsers.add_parser(
+        "tracker",
+        help="Serve the job tracker page on this machine (local only)",
+    )
+    tracker.add_argument("--port", type=int, default=8766, help="port (default 8766)")
+    feedback = subparsers.add_parser(
+        "feedback",
+        help="Count your good and bad verdicts per profile (local only)",
+    )
+    feedback.add_argument("--profile", action="append", dest="profiles")
     answer = subparsers.add_parser(
         "answer",
         help="Match form questions to your answers file (local only)",
@@ -80,6 +98,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     answer.add_argument("--profile", help="use this profile's answer overrides")
     answer.add_argument(
+        "--answers",
+        default=str(DEFAULT_ANSWERS_PATH),
+        help="answers file (default: private/answers.yaml)",
+    )
+    web = subparsers.add_parser(
+        "wingman-web",
+        help="Serve the Wingman page on this machine (local only)",
+    )
+    web.add_argument("--port", type=int, default=8765, help="port (default 8765)")
+    web.add_argument(
         "--answers",
         default=str(DEFAULT_ANSWERS_PATH),
         help="answers file (default: private/answers.yaml)",
@@ -134,11 +162,42 @@ def _cmd_answer(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     return 0
 
 
+def _cmd_wingman_web(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
+        print("wingman-web refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    token = secrets.token_urlsafe(32)
+    app = App(Path(args.answers), token, args.port, read_input)
+    try:
+        server = make_server(app)
+    except (OSError, OverflowError):
+        print(
+            f"wingman-web: cannot use port {args.port}; pick another with --port",
+            file=sys.stderr,
+        )
+        return 1
+    # Printed, never logged: the token in it unlocks the answers.
+    print(f"Open http://127.0.0.1:{args.port}/?token={token}", flush=True)
+    print("Press Ctrl-C to stop.", flush=True)
+    with server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
 def _load_profiles_for_logging() -> list[Profile] | None:
     try:
         return load_profiles()
     except Exception:
         return None
+
+
+def _database_failure(command: str, exc: Exception) -> int:
+    # The message can name the database host, so only the type is shown.
+    print(f"{command}: database error ({exc.__class__.__name__})", file=sys.stderr)
+    return 1
 
 
 def _cmd_export_review(env: Mapping[str, str]) -> int:
@@ -152,18 +211,20 @@ def _cmd_export_review(env: Mapping[str, str]) -> int:
     except (MissingRequiredEnvVarsError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    ensure_schema()
-    store = storage_pkg.SQLAlchemyStore(settings)
     since = datetime.now(UTC) - timedelta(days=settings.max_age_days)
     try:
-        for profile in profiles:
-            rows = build_rows(store, profile, since)
-            name = re.sub(r"[^A-Za-z0-9_-]", "_", profile.id)
-            path = Path("review") / f"{name}.csv"
-            write_csv(path, rows)
-            print(f"{path}: {len(rows)} jobs")
-    finally:
-        store.close()
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        try:
+            for profile in profiles:
+                rows = build_rows(store, profile, since)
+                name = re.sub(r"[^A-Za-z0-9_-]", "_", profile.id)
+                path = Path("review") / f"{name}.csv"
+                write_csv(path, rows)
+                print(f"{path}: {len(rows)} jobs")
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("export-review", exc)
     return 0
 
 
@@ -183,21 +244,23 @@ def _cmd_explain(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if unknown:
         print(f"unknown profile: {', '.join(sorted(unknown))}", file=sys.stderr)
         return 1
-    ensure_schema()
-    store = storage_pkg.SQLAlchemyStore(settings)
     try:
-        job = store.find_job(args.job)
-        if job is None or job.id is None:
-            print("no stored job matches", file=sys.stderr)
-            return 1
-        print("\n".join(format_job_header(job)))
-        for profile in profiles:
-            if wanted and profile.id not in wanted:
-                continue
-            evaluation = store.get_evaluation(profile.user_id, profile.id, job.id)
-            print("\n".join(format_explain(job, profile.id, evaluation)))
-    finally:
-        store.close()
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        try:
+            job = store.find_job(args.job)
+            if job is None or job.id is None:
+                print("no stored job matches", file=sys.stderr)
+                return 1
+            print("\n".join(format_job_header(job)))
+            for profile in profiles:
+                if wanted and profile.id not in wanted:
+                    continue
+                evaluation = store.get_evaluation(profile.user_id, profile.id, job.id)
+                print("\n".join(format_explain(job, profile.id, evaluation)))
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("explain", exc)
     return 0
 
 
@@ -214,13 +277,94 @@ def _cmd_funnel(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     except MissingRequiredEnvVarsError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    ensure_schema()
-    store = storage_pkg.SQLAlchemyStore(settings)
     try:
-        lines = format_funnel(store.get_recent_runs(args.runs))
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        try:
+            lines = format_funnel(store.get_recent_runs(args.runs))
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("funnel", exc)
+    print("\n".join(lines) if lines else "no runs stored")
+    return 0
+
+
+def _cmd_tracker(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
+        print("tracker refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    try:
+        ensure_schema()
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("tracker", exc)
+    try:
+        try:
+            # Fails here, not on the first click, when the database is unusable.
+            for user_id in {profile.user_id for profile in profiles}:
+                store.sent_rows(user_id)
+        except (RuntimeError, SQLAlchemyError) as exc:
+            return _database_failure("tracker", exc)
+        token = secrets.token_urlsafe(32)
+        app = TrackerApp(store, profiles, token, args.port, lambda: datetime.now(UTC))
+        try:
+            server = make_server(app)
+        except (OSError, OverflowError):
+            print(
+                f"tracker: cannot use port {args.port}; pick another with --port",
+                file=sys.stderr,
+            )
+            return 1
+        # Printed, never logged: the token in it unlocks the page.
+        print(f"Open http://127.0.0.1:{args.port}/?token={token}", flush=True)
+        print("Press Ctrl-C to stop.", flush=True)
+        with server:
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return 0
     finally:
         store.close()
-    print("\n".join(lines) if lines else "no runs stored")
+
+
+def _cmd_feedback(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
+        print("feedback refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    wanted = set(args.profiles or [])
+    unknown = wanted - {profile.id for profile in profiles}
+    if unknown:
+        print(f"unknown profile: {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 1
+    if wanted:
+        profiles = [profile for profile in profiles if profile.id in wanted]
+    try:
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        try:
+            user_ids = {profile.user_id for profile in profiles}
+            sent = {user_id: store.sent_rows(user_id) for user_id in user_ids}
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("feedback", exc)
+    for profile in profiles:
+        rows = [row for row in sent[profile.user_id] if row.profile_id == profile.id]
+        print("\n".join(format_feedback(profile.id, rows)))
     return 0
 
 
@@ -452,8 +596,14 @@ def main(
         return _cmd_explain(args, env)
     if args.command == "funnel":
         return _cmd_funnel(args, env)
+    if args.command == "tracker":
+        return _cmd_tracker(args, env)
+    if args.command == "feedback":
+        return _cmd_feedback(args, env)
     if args.command == "answer":
         return _cmd_answer(args, env)
+    if args.command == "wingman-web":
+        return _cmd_wingman_web(args, env)
     if args.command == "dry-run":
         return _run_command(
             fetch=True,

@@ -135,7 +135,7 @@ def test_migration_upgrades_and_downgrades(db_url: str) -> None:
     assert "fill_attempts" in inspector.get_table_names()
     columns = {c["name"] for c in inspector.get_columns("fill_attempts")}
     assert {"user_id", "profile_id", "job_id", "run_id", "host", "blockers"} <= columns
-    command.downgrade(config, "-1")
+    command.downgrade(config, "c4b8e2a91d70")
     assert "fill_attempts" not in inspect(engine).get_table_names()
     engine.dispose()
 
