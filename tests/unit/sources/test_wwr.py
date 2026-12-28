@@ -15,6 +15,13 @@ QUERIES = ["backend", "devops"]
 
 def _source(backend: str | None = None, devops: int = 200) -> WwrSource:
     def handler(request: httpx.Request) -> httpx.Response:
+        for part, name in (
+            ("remote-programming-jobs", "programming"),
+            ("all-other-remote-jobs", "other"),
+        ):
+            if part in str(request.url):
+                text = (FIXTURES / f"{name}.rss").read_text()
+                return httpx.Response(200, text=text)
         if "back-end" in str(request.url):
             body = backend
             if body is None:
@@ -86,4 +93,11 @@ def test_empty_feed_is_not_a_failure() -> None:
     empty = '<rss version="2.0"><channel><title>x</title></channel></rss>'
     jobs, stats = _source(backend=empty).fetch_with_stats(["backend"], 3)
     assert jobs == []
+    assert stats.failed_queries == 0
+
+
+def test_reads_programming_and_other_feeds() -> None:
+    jobs, stats = _source().fetch_with_stats(["programming", "other"], 3)
+    slugs = {job.source_url.rsplit("/", 1)[1] for job in jobs}
+    assert slugs == {"programming-item", "other-item"}
     assert stats.failed_queries == 0

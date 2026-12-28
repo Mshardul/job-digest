@@ -34,12 +34,20 @@ TAG_RE = re.compile(r"<[^>]+>")
 
 
 @dataclass
+class QueryStats:
+    requests: int = 0
+    job_ids: list[str] = field(default_factory=list)
+    failed: bool = False
+
+
+@dataclass
 class SourceStats:
     requests: int = 0
     jobs: int = 0
     failed_queries: int = 0
     http_statuses: dict[str, int] = field(default_factory=dict)
     duration_seconds: float = 0
+    queries: dict[str, QueryStats] = field(default_factory=dict)
 
 
 def _plain_text(value: str) -> str:
@@ -189,7 +197,18 @@ class HimalayasSource:
 
         def run_query(query: str) -> list[Job]:
             client = worker_client()
-            return self._fetch_query(query, max_pages, on_page, client)
+            record = stats.queries[query] = QueryStats()
+            before = client.request_count
+            found: list[Job] = []
+            try:
+                self._fetch_query(query, max_pages, on_page, client, found)
+            except SourceError:
+                record.failed = True
+                raise
+            finally:
+                record.requests = client.request_count - before
+                record.job_ids = [job.source_job_id for job in found]
+            return found
 
         workers = min(self._max_workers, max(1, len(queries)))
         if workers == 1 or len(queries) <= 1:
@@ -225,8 +244,10 @@ class HimalayasSource:
         max_pages: int,
         on_page: Callable[..., None] | None = None,
         client: HttpClient | None = None,
+        found: list[Job] | None = None,
     ) -> list[Job]:
-        collected: list[Job] = []
+        # The caller's list keeps the pages read before a failure.
+        collected: list[Job] = [] if found is None else found
         seen: set[str] = set()
         now = self._now()
         http = client or self._client

@@ -28,13 +28,17 @@ LOCATIONS = frozenset(
     india germany france spain poland portugal netherlands ireland italy romania
     us usa uk canada mexico brazil argentina colombia australia japan singapore
     philippines bangalore bengaluru hyderabad pune mumbai delhi gurgaon chennai
+    gurugram noida
     """.split()
-) | {"united states", "united kingdom", "north america", "latin america"}
+) | {"united states", "united kingdom", "north america", "latin america", "new delhi"}
 
 CITIES_IN_INDIA = frozenset(
-    "bangalore bengaluru hyderabad pune mumbai delhi gurgaon chennai".split()
-)
+    """bangalore bengaluru hyderabad pune mumbai delhi gurgaon chennai
+    gurugram noida""".split()
+) | {"new delhi"}
 ANYWHERE_WORDS = frozenset({"remote", "worldwide", "anywhere", "global"})
+# "Remote" alone says nothing about where, so it is not one of these.
+NO_RESTRICTION_WORDS = (ANYWHERE_WORDS - {"remote"}) | {"anywhere in the world"}
 REGION_NAMES = {
     "us": "United States",
     "usa": "United States",
@@ -51,6 +55,8 @@ TITLE_TAG = re.compile(
 REMOTE_BRACKETS = re.compile(r"\s*[\(\[]\s*remote[^\)\]]*[\)\]]\s*", re.IGNORECASE)
 # A dash counts as a separator only with a space beside it, never in "Back-End".
 DASH_SEPARATOR = re.compile(r"\s+[-–—]\s*|\s*[-–—]\s+")
+LOCATION_SEPARATOR = re.compile(rf"[,/|()\[\];]|{DASH_SEPARATOR.pattern}")
+REMOTE_IN = re.compile(r"^remote\s+(in|within)\s+", re.IGNORECASE)
 # Spellings that mean the same role.
 COMPOUNDS = (
     (re.compile(r"\bback[\s-]+end\b"), "backend"),
@@ -92,6 +98,25 @@ def title_regions(title: str) -> list[str]:
                 region = REGION_NAMES.get(key, key.title())
             if region not in found:
                 found.append(region)
+    return found
+
+
+def location_regions(text: str) -> list[str]:
+    """Regions from a source's free-text location. Empty means no restriction."""
+    found: list[str] = []
+    for raw in LOCATION_SEPARATOR.split(text):
+        part = REMOTE_IN.sub("", raw.strip().strip(" ."))
+        key = part.lower()
+        if key in NO_RESTRICTION_WORDS:
+            return []
+        if not key or key == "remote":
+            continue
+        if key in CITIES_IN_INDIA:
+            region = "India"
+        else:
+            region = REGION_NAMES.get(key, part)
+        if region not in found:
+            found.append(region)
     return found
 
 

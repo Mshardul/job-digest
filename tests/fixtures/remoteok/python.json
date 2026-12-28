@@ -1,0 +1,8 @@
+[
+  {"legal": "terms"},
+  {"id": "1", "date": "2026-12-18T10:00:00+00:00", "company": "Example Co", "position": "Backend Engineer", "tags": ["python", "golang"], "description": "<p>Build <b>services</b>.</p>", "location": "Chennai, ", "url": "https://example.test/remote-jobs/1", "apply_url": "https://example.test/apply/1", "salary_min": 100000, "salary_max": 140000},
+  {"id": "2", "date": "2026-12-17T10:00:00+00:00", "company": "Example &amp; Co", "position": "Platform Engineer", "tags": [], "description": "Remote.", "location": "", "url": "https://example.test/remote-jobs/2", "salary_min": 0, "salary_max": 0},
+  {"id": "3", "date": "2026-12-17T10:00:00+00:00", "company": "Example Co", "position": "No Link", "location": ""},
+  {"id": "4", "date": "", "company": "Example Co", "position": "No Date", "url": "https://example.test/remote-jobs/4"},
+  "x"
+]

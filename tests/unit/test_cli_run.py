@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from job_digest.cli import _build_sources, main
+from job_digest.cli import _build_sources, _previous_fetch_incomplete, main
 from job_digest.config.settings import Settings
 from job_digest.storage.schema import ensure_schema
 from job_digest.storage.sqlalchemy_store import SQLAlchemyStore
@@ -125,8 +125,36 @@ def test_build_sources_includes_wwr_unless_disabled(
     ensure_schema()
     store = SQLAlchemyStore(Settings.from_env())
     names = [s.name for s in _build_sources(Settings.from_env(), store)]
-    assert names == ["himalayas", "wwr"]
+    assert names == ["himalayas", "jobicy", "remoteok", "wwr"]
     monkeypatch.setenv("JOB_DIGEST_WWR_ENABLED", "false")
+    monkeypatch.setenv("JOB_DIGEST_JOBICY_ENABLED", "false")
+    monkeypatch.setenv("JOB_DIGEST_REMOTEOK_ENABLED", "false")
     names = [s.name for s in _build_sources(Settings.from_env(), store)]
     assert names == ["himalayas"]
+    store.close()
+
+
+@pytest.mark.parametrize(
+    ("source_stats", "expected"),
+    [
+        ({"himalayas": {"failed_queries": 0}, "jobicy": {"failed_queries": 1}}, False),
+        ({"himalayas": {"failed_queries": 1}}, True),
+        ({}, True),
+    ],
+)
+def test_only_a_himalayas_failure_refetches_all_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source_stats: dict[str, object],
+    expected: bool,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'paging.db'}")
+    ensure_schema()
+    store = SQLAlchemyStore(Settings.from_env())
+    run = store.start_run()
+    run.outcome = "partial"
+    run.funnel = {"did_fetch": 1, "fetch_complete": 0}
+    run.source_stats = source_stats
+    store.finish_run(run)
+    assert _previous_fetch_incomplete(store) is expected
     store.close()

@@ -4,6 +4,7 @@ import pytest
 
 from job_digest.processing.normalize import (
     infer_seniority,
+    location_regions,
     normalize_company,
     normalize_title,
     title_regions,
@@ -58,3 +59,49 @@ def test_normalize_title_cuts_only_location_suffixes(title: str, expected: str) 
 )
 def test_title_regions_reads_only_place_tags(title: str, expected: list[str]) -> None:
     assert title_regions(title) == expected
+
+
+def test_location_regions() -> None:
+    assert location_regions("Chennai, ") == ["India"]
+    assert location_regions("Bengaluru, Karnataka, India") == ["India", "Karnataka"]
+    assert location_regions("APAC,  EMEA,  USA") == ["APAC", "EMEA", "United States"]
+    assert location_regions("Toronto") == ["Toronto"]
+    assert location_regions("Anywhere") == []
+    assert location_regions("Remote, Worldwide") == []
+    assert location_regions("") == []
+    assert location_regions("New Delhi, ") == ["India"]
+    assert location_regions("Gurugram / Noida") == ["India"]
+    assert location_regions("Chennai\xa0") == ["India"]
+    assert location_regions("\xa0") == []
+
+
+def test_location_worldwide_phrases_and_remote_brackets() -> None:
+    assert location_regions("Anywhere in the World") == []
+    assert location_regions("Anywhere, USA") == []
+    assert location_regions("India (Remote)") == ["India"]
+    assert location_regions("Remote, USA") == ["United States"]
+
+
+def test_location_bracket_naming_a_place_keeps_the_restriction() -> None:
+    assert location_regions("(Remote, US)") == ["United States"]
+    assert location_regions("USA (Remote, Canada)") == ["United States", "Canada"]
+    assert location_regions("[Remote - US only]") == ["US only"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Remote - India",
+        "India - Remote",
+        "Remote – India",
+        "Remote; India",
+        "Remote in India",
+        "Remote within India",
+    ],
+)
+def test_location_separators_and_remote_in(text: str) -> None:
+    assert location_regions(text) == ["India"]
+
+
+def test_location_hyphenated_name_is_not_split() -> None:
+    assert location_regions("Timor-Leste") == ["Timor-Leste"]

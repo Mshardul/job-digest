@@ -555,3 +555,43 @@ def test_rescoring_keeps_a_sent_job_marked_sent(
     after = store.get_evaluation("me", "backend-lead", job.id)
     assert after is not None
     assert (after.status, after.fit, after.score) == ("sent", before.fit, before.score)
+
+
+class RepeatingSource(FakeSource):
+    def fetch_with_stats(
+        self,
+        queries: list[str],
+        max_pages: int,
+        on_page: object | None = None,
+    ) -> tuple[list[Job], object]:
+        from job_digest.sources.himalayas import QueryStats, SourceStats
+
+        assert callable(on_page)
+        on_page("a", list(self.jobs))
+        on_page("b", self.jobs[:1])
+        stats = SourceStats(
+            jobs=len(self.jobs) + 1,
+            queries={
+                "a": QueryStats(requests=1, job_ids=["x", "y"]),
+                "b": QueryStats(requests=2, job_ids=["x"], failed=True),
+            },
+        )
+        return list(self.jobs), stats
+
+
+def test_new_counts_a_repeated_job_once(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = RepeatingSource([_job("x"), _job("y")])
+    summary, _ = _run(store, monkeypatch, sources=[source])
+    assert summary.funnel["fetched"] == 2
+    assert summary.funnel["new"] == 2
+
+
+def test_run_saves_per_query_stats(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch, sources=[RepeatingSource([_job("x"), _job("y")])])
+    saved = next(iter(store.get_recent_runs(1))).source_stats["himalayas"]["queries"]
+    assert saved["a"] == {"requests": 1, "ids": ["x", "y"], "failed": False}
+    assert saved["b"] == {"requests": 2, "ids": ["x"], "failed": True}

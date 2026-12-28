@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from job_digest.models.job import Job
 from job_digest.processing.dedupe import drop_cross_source_duplicates
@@ -65,3 +65,33 @@ def test_keeps_same_source_matches() -> None:
 def test_never_matches_empty_company() -> None:
     scored = [_scored("wwr", "w", company=""), _scored("himalayas", "h", company="")]
     assert _ids(scored) == ["w", "h"]
+
+
+def test_keeps_best_of_same_run_copies_from_other_sources() -> None:
+    scored = [_scored("wwr", "w", fit=60), _scored("jobicy", "j", fit=80)]
+    assert _ids(scored) == ["j"]
+
+
+def test_same_run_tie_keeps_the_first() -> None:
+    assert _ids([_scored("remoteok", "r"), _scored("wwr", "w")]) == ["r"]
+
+
+def test_keeps_every_copy_from_the_winning_source() -> None:
+    scored = [_scored("wwr", "a"), _scored("wwr", "b"), _scored("jobicy", "j", fit=50)]
+    assert _ids(scored) == ["a", "b"]
+
+
+def test_same_run_copy_prefers_the_recent_one_over_a_higher_score() -> None:
+    old_job, old_result = _scored("remoteok", "old", fit=75)
+    old_job = old_job.model_copy(update={"posted_at": NOW - timedelta(days=20)})
+    scored = [(old_job, old_result), _scored("jobicy", "new", fit=70)]
+    kept = drop_cross_source_duplicates(
+        scored, set(), 45, recent_after=NOW - timedelta(days=7)
+    )
+    assert [job.source_job_id for job, _result in kept] == ["new"]
+
+
+def test_same_run_equal_score_keeps_the_newer_copy() -> None:
+    old_job, old_result = _scored("remoteok", "old")
+    old_job = old_job.model_copy(update={"posted_at": NOW - timedelta(days=1)})
+    assert _ids([(old_job, old_result), _scored("jobicy", "new")]) == ["new"]

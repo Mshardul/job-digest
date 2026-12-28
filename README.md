@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 note: Front page. Details live in docs/; this file points to them.
 ---
 
@@ -80,7 +80,7 @@ To narrow a local run, set any of these in your shell; they win over `.env`:
 | Variable | Effect |
 |---|---|
 | `DATABASE_URL=sqlite:////tmp/try.db` | use a scratch database instead of the real one |
-| `JOB_DIGEST_HIMALAYAS_ENABLED=false`, `JOB_DIGEST_WWR_ENABLED=false` | turn a source off |
+| `JOB_DIGEST_HIMALAYAS_ENABLED=false`, `JOB_DIGEST_JOBICY_ENABLED=false`, `JOB_DIGEST_REMOTEOK_ENABLED=false`, `JOB_DIGEST_WWR_ENABLED=false` | turn a source off |
 | `JOB_DIGEST_MAX_PAGES_PER_QUERY=1` | fetch fewer Himalayas pages |
 | `JOB_DIGEST_TOP_N=3` | shorter emails |
 

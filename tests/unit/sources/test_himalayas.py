@@ -259,3 +259,26 @@ def test_country_in_query_becomes_a_parameter() -> None:
 
     _source(handler).fetch_with_stats(["tech lead|country=India"], 1)
     assert seen == [("tech lead", "India")]
+
+
+def test_records_per_query_stats() -> None:
+    def item(name: str) -> dict[str, object]:
+        return {"guid": name, "pubDate": 1797727797, "title": name}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params["q"]
+        if query == "c":
+            return httpx.Response(500)
+        names = ["shared", f"only-{query}"]
+        return httpx.Response(200, json={"jobs": [item(n) for n in names]})
+
+    source = _source(handler)
+    # One worker, as the command runs it; threads would share the request count.
+    source._max_workers = 1
+    _jobs, stats = source.fetch_with_stats(["a", "b", "c"], 1)
+    assert stats.queries["a"].job_ids == ["shared", "only-a"]
+    assert stats.queries["a"].requests == 1
+    assert stats.queries["a"].failed is False
+    assert stats.queries["c"].failed is True
+    assert stats.queries["c"].requests >= 1
+    assert stats.queries["c"].job_ids == []

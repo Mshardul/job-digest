@@ -123,6 +123,7 @@ def run_pipeline(
     store_failures: list[JobStoreFailure] = []
     stored_count = 0
     known_before = 0
+    new_keys: set[tuple[str, str]] = set()
     run = storage.start_run()
     known_at_start = {
         source.name: storage.known_source_job_ids(source.name) for source in sources
@@ -135,6 +136,13 @@ def run_pipeline(
         known_ids = known_at_start.get(page_jobs[0].source, set())
         known_before += sum(1 for job in page_jobs if job.source_job_id in known_ids)
         result = storage.upsert_jobs(page_jobs)
+        failed = {(item.source, item.source_job_id) for item in result.failures}
+        new_keys.update(
+            (job.source, job.source_job_id)
+            for job in page_jobs
+            if job.source_job_id not in known_ids
+            and (job.source, job.source_job_id) not in failed
+        )
         stored_count += result.stored
         store_failures.extend(result.failures)
         logger.info(
@@ -209,6 +217,7 @@ def run_pipeline(
             combined.requests += stats.requests
             combined.jobs += stats.jobs
             combined.failed_queries += stats.failed_queries
+            combined.queries.update(stats.queries)
             for status, count in stats.http_statuses.items():
                 combined.http_statuses[status] = (
                     combined.http_statuses.get(status, 0) + count
@@ -239,7 +248,7 @@ def run_pipeline(
 
     funnel = {
         "fetched": len({(job.source, job.source_job_id) for job in fetched}),
-        "new": max(0, stored_count - known_before),
+        "new": len(new_keys),
         "excluded": 0,
         "scored": 0,
         "below_min_fit": 0,
@@ -414,6 +423,7 @@ def run_pipeline(
                     scored,
                     storage.sent_job_keys(profile.user_id, profile.id),
                     profile.min_fit,
+                    recent_after=now - timedelta(days=settings.recent_days),
                 ),
                 profile,
                 now,
@@ -510,6 +520,7 @@ def run_pipeline(
             "failed_queries": stats.failed_queries,
             "http_statuses": dict(stats.http_statuses),
             "duration_seconds": stats.duration_seconds,
+            "queries": _saved_queries(stats),
         }
         for name, stats in source_stats.items()
     }
@@ -609,6 +620,17 @@ def _score_from_evaluation(evaluation: JobEvaluation) -> ScoreResult:
         score=evaluation.score,
         breakdown=evaluation.score_breakdown,
     )
+
+
+def _saved_queries(stats: SourceStats) -> dict[str, dict[str, object]]:
+    return {
+        name: {
+            "requests": query.requests,
+            "ids": list(query.job_ids),
+            "failed": query.failed,
+        }
+        for name, query in stats.queries.items()
+    }
 
 
 def latest_fetch_run(storage: Storage) -> Any:

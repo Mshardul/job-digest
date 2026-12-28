@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Sample</title>
+    <item>
+      <title>Example Co: Tech Lead</title>
+      <region>Anywhere in the World</region>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Build services&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://example.test/remote-jobs/other-item</guid>
+      <link>https://example.test/remote-jobs/other-item</link>
+    </item>
+  </channel>
+</rss>

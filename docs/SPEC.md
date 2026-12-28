@@ -111,13 +111,13 @@ Four sources are used. Remotive is not used: its public feed is small, delayed b
 | Source | Endpoint style | Queries (configurable) | Requests/day |
 |---|---|---|---|
 | **Himalayas** (primary) | JSON search API: `/jobs/api/search` with `q`, `sort=recent`, `page`; 20 jobs per page | Per profile: common queries `backend engineer`, `tech lead`, plus that profile's role-tier titles, plus two `"<skill> <top role title>"` queries (§4.0) | grows with distinct queries |
-| **Jobicy** | JSON API: `/api/v2/remote-jobs`; up to 100 jobs per call | `industry=engineering` with `geo=apac`, and with `geo=anywhere`; no keyword | 2 |
-| **RemoteOK** | JSON API filtered by comma-separated tags; roughly the latest 100 per tag | `tags=python,golang`, `tags=backend` | 2 |
-| **We Work Remotely** | RSS per category; no search | Back-End feed, DevOps feed | 2 |
+| **Jobicy** | JSON API: `/api/jobs`; up to 100 jobs per call | `industry=engineering` with `geo=apac`, `geo=anywhere` and `geo=india`; no keyword | 3 |
+| **RemoteOK** | JSON API filtered by tags; 13–24 jobs per tag in a trial | `tags=python`, `tags=golang`, `tags=backend` | 3 |
+| **We Work Remotely** | RSS per category; no search | Back-End, DevOps, Programming and All Other feeds | 4 |
 
 Himalayas request count grows with the number of distinct per-profile queries and pages. The other sources stay at a handful of requests a day.
 
-We Work Remotely has no search, so every job from its two feeds is a candidate for every profile; the role gate (§6.1) does the filtering. In a 30-day sample, 168 of 214 listings across both feeds were marked "Anywhere in the World".
+We Work Remotely has no search, so every job from its four feeds is a candidate for every profile; the role gate (§6.1) does the filtering. In a 30-day sample, 168 of 214 listings across the Back-End and DevOps feeds were marked "Anywhere in the World".
 
 ### 4.0 Per-profile Himalayas queries
 
@@ -150,13 +150,33 @@ Himalayas, with a 2-second pause between requests:
 - `page=0` behaves like page 1. Page 251 still returned 20 jobs after `totalCount` 5000. Page 9999 returned an empty `jobs` list. The adapter still stops on an empty page and on `max_pages`.
 - A listing with a blank `guid` or a missing or non-numeric `pubDate` is skipped.
 
+Jobicy:
+
+- `/api/jobs` works; `/api/v2/remote-jobs` answers with a migration notice.
+- `industry=engineering` returned 21 jobs for `geo=apac`, 3 for `anywhere` and 2 for `india`, all posted within the previous six days.
+- Its terms ask for credit, a direct link, and apply buttons that go to the job URL.
+
+RemoteOK:
+
+- `tags=python,golang` means AND: it returned 6 jobs, exactly the overlap of the 20 for `python` and the 24 for `golang`. Each skill is therefore its own query.
+- `tags=backend` returned 13. Of the 57 listings from the three single tags, before removing overlap, 9 were posted within 30 days.
+- The first array element is the terms notice, which asks for a follow link and the name Remote OK.
+- Salaries are yearly US dollars; the API sends no currency or period, and 0 means no salary.
+
+We Work Remotely, listings posted within 30 days that the Back-End and DevOps feeds did not have:
+
+- Programming: 22, of which 17 were marked worldwide. All Other: 214, of which 151.
+- Full-Stack had 252 (138 worldwide). It is not used, because many of its titles are likely to fail the role gate.
+
+For Jobicy and RemoteOK, a query with no `name=value` parameter is not sent, and a response whose listings can none of them be read counts as a failed query.
+
 ### 4.2 Pagination
 
 - Fetch one page per query, sorted by most recent.
 - Fetch the next page only if every job on the current page is new (not already stored).
 - Never fetch more than 3 pages per query (configurable cap).
 - "Already stored" is decided from jobs that were in the database at the start of the run. Writing a page during the run does not stop later pages of that same run.
-- If the previous fetch did not finish, including when a query failed after retries, the next fetch fetches up to the page cap even when some jobs are already stored, so later pages are not skipped. `preview` and `send` do not clear that incomplete-fetch state.
+- If the previous Himalayas fetch did not finish, including when a query failed after retries (a failure in a source without paging does not count), the next fetch fetches up to the page cap even when some jobs are already stored, so later pages are not skipped. `preview` and `send` do not clear that incomplete-fetch state.
 
 ### 4.3 Etiquette
 
@@ -175,8 +195,8 @@ Himalayas, with a 2-second pause between requests:
 ### 4.5 Source-specific location data
 
 - **Himalayas:** `locationRestrictions` and `timezoneRestrictions`; an empty list means worldwide / any timezone.
-- **RemoteOK:** free-text location field.
-- **Jobicy:** geo field from the API.
+- **RemoteOK:** the free-text `location` field, split on commas. Indian cities become `India`. Empty means unknown, so the job is kept. `Anywhere`, `Anywhere in the World`, `Worldwide` or `Global` anywhere in the field means no restriction; brackets, semicolons and spaced dashes separate places like commas do, a plain `Remote` is ignored, and a leading `Remote in` or `Remote within` is removed. An unrecognised place is kept as written.
+- **Jobicy:** the `jobGeo` field, split on commas. `Anywhere` means worldwide (an empty list). Indian cities become `India`. Worldwide words, brackets and `Remote` are read as for RemoteOK.
 - **WWR:** the `region` element of the RSS item. `Anywhere in the World` means worldwide (an empty list); `USA Only` and `UK Only` become `United States` and `United Kingdom`; any other `X Only` becomes `X`. The `country` and `state` elements are ignored. When the element means worldwide, a place tag in the title, such as `(Mexico)` or `| USA |`, sets the region instead.
 
 ## 5. Normalization
@@ -231,6 +251,12 @@ Taken from the source's structured field when one exists. Otherwise inferred fro
 - The other copies are recorded in the kept job's `also_on` field.
 
 A job with no company or title never matches.
+
+The digest skips copies per profile and does not merge them. Only copies from different sources are skipped:
+
+- A copy is left out if it was already sent from another source, or if Himalayas lists it in the same run at `min_fit` or above.
+- Among other sources' copies in one run, one source is kept: a copy posted within `recent_days` beats an older one, then the higher score, then the newer date.
+- Copies from one source are never matched against each other.
 
 ### 5.5 Closed jobs
 
@@ -480,7 +506,7 @@ Each profile carries its own `profile_version`. Every score stores the `profile_
 Tuning needs data, so the database keeps what logs may not (SECURITY.md):
 
 - **Per evaluation:** the score breakdown (§7.6) and the region source (§6.2).
-- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). The stored funnel includes `excluded_by_gate`, `did_fetch` and, on fetch runs, `fetch_complete`. Funnel counts may be kept per profile; logs still carry counts only.
+- **Per run:** the funnel (fetched → deduplicated → excluded per gate → scored → below `min_fit` → selected → sent) and per-source stats (counts, HTTP status, duration). The stored funnel includes `excluded_by_gate`, `did_fetch` and, on fetch runs, `fetch_complete`. Funnel counts may be kept per profile; logs still carry counts only. For Himalayas it also includes, per query, the requests made, ids of the jobs returned, and whether it failed. Query strings are stored in the database and never logged. `new` counts each job once.
 - **Evaluation progress:** logs report profile index, candidate counts, evaluated counts, and how many evaluations are being written. They do not name the profile or any job.
 - **Store failures:** logs carry the failure count only. A local `run` or `dry-run` lists each failed source job id and the reason. These commands already refuse to run inside GitHub Actions when they print job content; `run` in Actions prints the count only.
 - **Reading it:** through local read-only CLI commands (§12), which refuse to run inside GitHub Actions.
@@ -511,6 +537,7 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest export-review` | Writes `review/<profile>.csv` from stored evaluations: every job sent, the 30 best unsent and the 15 newest rejections per reason, with an empty `verdict` column. Verdicts already typed are kept on rewrite. Local only — refuses to run inside GitHub Actions. The files are private and gitignored |
 | `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
 | `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
+| `job-digest queries [--runs N]` | Prints one line per Himalayas query over the last N runs that saved query stats (default 7): requests, jobs returned, jobs only that query found, how many are good (passed an owning profile's gates with `fit` at or above its `min_fit`), and `drop`. Queries marked `drop` can all be removed together: every good job stays findable by a remaining query of the same profile. A query that failed in every run is not marked, and queries no profile searches any more are left out. Removal candidates come first. Local only — refuses to run inside GitHub Actions |
 | `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (WINGMAN §5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
 | `job-digest wingman-web [--port N] [--answers PATH]` | Serves the Wingman page on `127.0.0.1` (WINGMAN §5.1). Local only: refuses to run inside GitHub Actions |
 | `job-digest fill JOB [JOB ...] [--live] [--answers PATH]` | Fills the application form of each stored job in one browser session; dry run unless `--live`. Never submits (WINGMAN §6). Local only: refuses to run inside GitHub Actions |

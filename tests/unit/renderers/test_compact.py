@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from job_digest.models.job import Job
-from job_digest.renderers.compact import CompactRenderer
+from job_digest.renderers.compact import SOURCE_LABELS, CompactRenderer
 from job_digest.storage.base import JobEvaluation
 
 NOW = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
@@ -176,3 +176,7 @@ def test_age_label_uses_utc_days() -> None:
         now=NOW,
     )
     assert "3d ago" in email.text
+
+
+def test_remoteok_is_credited_as_its_terms_name_it() -> None:
+    assert SOURCE_LABELS["remoteok"] == "Remote OK"

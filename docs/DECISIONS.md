@@ -118,3 +118,7 @@ The API returns questions and options without login, so no page is scraped and n
 ## 2026-12-28 — Track sent jobs in a separate local page
 
 Verdicts give real data for tuning scores. A separate command keeps the database away from prepared answers and can later be hosted.
+
+## 2026-12-28 — Add Jobicy and RemoteOK before the dedupe merge
+
+More jobs is the current need; same-run copy skipping covers duplicates until the merge lands.

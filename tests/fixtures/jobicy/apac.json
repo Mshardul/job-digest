@@ -1,0 +1,9 @@
+{
+  "jobs": [
+    {"id": 1, "url": "https://example.test/jobs/1", "jobTitle": "Lead, R&amp;D", "companyName": "Example Co", "jobType": ["Full-Time"], "jobLevel": "Senior", "jobGeo": "APAC,  USA", "jobDescription": "<p>Build <b>services</b>.</p>", "pubDate": "2026-12-20T02:00:00+00:00", "salaryMin": 27, "salaryMax": 30, "salaryCurrency": "USD", "salaryPeriod": "hourly"},
+    {"id": 2, "url": "https://example.test/jobs/2", "jobTitle": "Backend Engineer", "companyName": "Example Co", "jobType": [], "jobGeo": "Anywhere", "jobDescription": "<p>Remote.</p>", "pubDate": "2026-12-19T02:00:00+00:00"},
+    {"id": 3, "jobTitle": "No Link", "companyName": "Example Co", "jobGeo": "Anywhere", "pubDate": "2026-12-19T02:00:00+00:00"},
+    {"id": 4, "url": "https://example.test/jobs/4", "jobTitle": "Bad Date", "companyName": "Example Co", "jobGeo": "Anywhere", "pubDate": "soon"},
+    "x"
+  ]
+}

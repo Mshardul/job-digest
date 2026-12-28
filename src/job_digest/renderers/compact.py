@@ -13,7 +13,7 @@ from job_digest.storage.base import JobEvaluation
 SOURCE_LABELS = {
     "himalayas": "Himalayas",
     "jobicy": "Jobicy",
-    "remoteok": "RemoteOK",
+    "remoteok": "Remote OK",
     "wwr": "We Work Remotely",
 }
 

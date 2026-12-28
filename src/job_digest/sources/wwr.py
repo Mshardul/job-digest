@@ -24,6 +24,10 @@ FEEDS = {
         "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss"
     ),
     "devops": ("https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss"),
+    "programming": (
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss"
+    ),
+    "other": "https://weworkremotely.com/categories/all-other-remote-jobs.rss",
 }
 ACCEPT = "application/rss+xml, application/xml;q=0.9"
 REGION_NAMES = {"USA": "United States", "UK": "United Kingdom"}

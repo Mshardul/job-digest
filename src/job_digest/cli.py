@@ -29,10 +29,17 @@ from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 from job_digest.local_server import make_server
 from job_digest.pipeline import run_pipeline
+from job_digest.processing.queries import himalayas_queries
 from job_digest.redaction import setup_logging
-from job_digest.report import format_explain, format_funnel, format_job_header
+from job_digest.report import (
+    format_explain,
+    format_funnel,
+    format_job_header,
+    format_queries,
+)
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
+from job_digest.storage.base import RunRecord
 from job_digest.storage.schema import ensure_schema
 from job_digest.tracker.feedback import format_feedback
 from job_digest.tracker.server import TrackerApp
@@ -79,6 +86,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show the funnel counts of recent runs (local only)",
     )
     funnel.add_argument("--runs", type=int, default=7, help="how many runs (default 7)")
+    queries = subparsers.add_parser(
+        "queries",
+        help="Show what each Himalayas query found in recent runs (local only)",
+    )
+    queries.add_argument(
+        "--runs", type=int, default=7, help="how many runs (default 7)"
+    )
     tracker = subparsers.add_parser(
         "tracker",
         help="Serve the job tracker page on this machine (local only)",
@@ -113,6 +127,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="answers file (default: private/answers.yaml)",
     )
     return parser
+
+
+QUERY_RUN_SCAN = 200
 
 
 def _in_actions(env: Mapping[str, str]) -> bool:
@@ -289,6 +306,71 @@ def _cmd_funnel(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     return 0
 
 
+def _cmd_queries(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
+        print("queries refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    if args.runs < 1:
+        print("--runs must be at least 1", file=sys.stderr)
+        return 1
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+        profiles = load_profiles()
+    except (MissingRequiredEnvVarsError, OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    try:
+        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        try:
+            # Preview and send runs hold no query stats, so look further back.
+            runs = [
+                run
+                for run in store.get_recent_runs(QUERY_RUN_SCAN)
+                if (run.source_stats or {}).get("himalayas", {}).get("queries")
+            ][: args.runs]
+            common = settings.sources["himalayas"].queries
+            owners: dict[str, set[str]] = {}
+            for profile in profiles:
+                for query in himalayas_queries(profile, common):
+                    owners.setdefault(query.casefold(), set()).add(profile.id)
+            good = _good_job_ids(store, runs, profiles)
+            lines = format_queries(runs, good, owners)
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("queries", exc)
+    print("\n".join(lines) if lines else "no per-query stats stored")
+    return 0
+
+
+def _good_job_ids(
+    store: storage_pkg.SQLAlchemyStore,
+    runs: list[RunRecord],
+    profiles: list[Profile],
+) -> dict[str, set[str]]:
+    source_ids = {
+        job_id
+        for run in runs
+        for query in run.source_stats["himalayas"]["queries"].values()
+        for job_id in query["ids"]
+    }
+    job_ids = store.job_ids_by_source_ids("himalayas", source_ids)
+    good: dict[str, set[str]] = {}
+    for profile in profiles:
+        stored = store.get_evaluations(profile.user_id, profile.id, job_ids.values())
+        passed = {
+            job_id
+            for job_id, evaluation in stored.items()
+            if evaluation.status in ("sent", "eligible_not_sent")
+            and evaluation.fit >= profile.min_fit
+        }
+        good[profile.id] = {
+            source_id for source_id, job_id in job_ids.items() if job_id in passed
+        }
+    return good
+
+
 def _cmd_tracker(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if _in_actions(env):
         print("tracker refuses to run in GitHub Actions", file=sys.stderr)
@@ -406,7 +488,12 @@ def _previous_fetch_incomplete(store: storage_pkg.SQLAlchemyStore) -> bool:
     last = latest_fetch_run(store)
     if last is None:
         return False
-    return not last.funnel.get("fetch_complete", 1)
+    if last.funnel.get("fetch_complete", 1):
+        return False
+    # Only Himalayas pages, so another source failing leaves no gap to refill.
+    if not last.source_stats:
+        return True
+    return bool(last.source_stats.get("himalayas", {}).get("failed_queries"))
 
 
 def _source_client(counter: RequestCounter) -> HttpClient:
@@ -428,6 +515,20 @@ def _build_sources(
         return source_job_id in known_ids
 
     for name in _enabled_source_names(settings):
+        if name == "jobicy":
+            built.append(
+                sources.JobicySource(
+                    client=_source_client(RequestCounter()),
+                    now=lambda: datetime.now(UTC),
+                )
+            )
+        if name == "remoteok":
+            built.append(
+                sources.RemoteOkSource(
+                    client=_source_client(RequestCounter()),
+                    now=lambda: datetime.now(UTC),
+                )
+            )
         if name == "wwr":
             built.append(
                 sources.WwrSource(
@@ -596,6 +697,8 @@ def main(
         return _cmd_explain(args, env)
     if args.command == "funnel":
         return _cmd_funnel(args, env)
+    if args.command == "queries":
+        return _cmd_queries(args, env)
     if args.command == "tracker":
         return _cmd_tracker(args, env)
     if args.command == "feedback":

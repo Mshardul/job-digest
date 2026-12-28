@@ -22,11 +22,12 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
    - **Later:** better company and title normalization with a fixture set of true and false pairs.
    - **Later:** same-source reposts. SPEC §5.4 has no same-source condition, so a "same title, different location" pair from one source would merge; decide the rule and write it in SPEC first.
    - **Much later:** closed-job detection (SPEC §5.5), after a trial shows which sources return a complete feed.
-4. **Jobicy and RemoteOK** (SPEC §4), once the merge covers them, so one job does not arrive twice. Trial each source first; record the findings in SPEC §4.1.
-5. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
+4. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
 
 ## Open work, not yet scheduled
 
+- **Query cleanup.** After a week of daily runs, use `queries` to cut Himalayas queries that bring no good job.
+- **Richer run records and logs**, as needs come up.
 - **Calibration** (deferred by the owner). Run `dry-run` for every profile over several days of stored jobs. Set each profile's `min_fit` and `skills_saturation`. Add every skill false positive found to the fixture set. Measure the share of jobs with unknown regions.
 - **CI and security scans.** zizmor, pip-audit, a CodeQL workflow and Dependabot are not in the repository.
 - **Fresh-fork check** of the HOWTO, end to end.
@@ -36,7 +37,6 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
 
 ## Open questions
 
-- RemoteOK: does a multi-tag filter (`python,golang`) mean AND or OR?
 - Which sources return a complete feed (`complete_feed`)?
 
 ## Later (after v1)

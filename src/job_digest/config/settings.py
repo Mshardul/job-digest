@@ -49,17 +49,18 @@ class Settings(BaseModel):
             "jobicy": SourceSettings(
                 enabled=True,
                 queries=[
-                    "industry=engineering,geo=apac",
-                    "industry=engineering,geo=anywhere",
+                    "industry=engineering&geo=apac",
+                    "industry=engineering&geo=anywhere",
+                    "industry=engineering&geo=india",
                 ],
             ),
             "remoteok": SourceSettings(
                 enabled=True,
-                queries=["tags=python,golang", "tags=backend"],
+                queries=["tags=python", "tags=golang", "tags=backend"],
             ),
             "wwr": SourceSettings(
                 enabled=True,
-                queries=["backend", "devops"],
+                queries=["backend", "devops", "programming", "other"],
             ),
         }
 

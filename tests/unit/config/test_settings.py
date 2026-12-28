@@ -27,14 +27,21 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         "tech lead",
     ]
     assert settings.sources["jobicy"].queries == [
-        "industry=engineering,geo=apac",
-        "industry=engineering,geo=anywhere",
+        "industry=engineering&geo=apac",
+        "industry=engineering&geo=anywhere",
+        "industry=engineering&geo=india",
     ]
     assert settings.sources["remoteok"].queries == [
-        "tags=python,golang",
+        "tags=python",
+        "tags=golang",
         "tags=backend",
     ]
-    assert settings.sources["wwr"].queries == ["backend", "devops"]
+    assert settings.sources["wwr"].queries == [
+        "backend",
+        "devops",
+        "programming",
+        "other",
+    ]
 
 
 def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

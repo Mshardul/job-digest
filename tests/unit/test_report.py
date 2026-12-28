@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from job_digest.report import format_explain, format_funnel, format_job_header
+from job_digest.report import (
+    format_explain,
+    format_funnel,
+    format_job_header,
+    format_queries,
+)
 from job_digest.storage.base import JobEvaluation, RunRecord
 from tests.unit.processing.helpers import make_job
 
@@ -128,3 +133,91 @@ def test_funnel_marks_incomplete_fetch_and_missing_funnel() -> None:
     assert "(incomplete)" in incomplete
     empty = "\n".join(format_funnel([_run()]))
     assert "no funnel recorded" in empty
+
+
+def _query_run(queries: dict[str, object] | None) -> RunRecord:
+    stats = {"himalayas": {"queries": queries}} if queries is not None else {}
+    return RunRecord(
+        started_at=WHEN,
+        outcome="ok",
+        source_stats=stats,
+        funnel={},
+        status_counts={},
+    )
+
+
+def _query(ids: list[str], failed: bool = False) -> dict:
+    return {"requests": 1, "ids": ids, "failed": failed}
+
+
+def _rows(lines: list[str]) -> dict[str, list[str]]:
+    return {line.split()[5]: line.split()[:5] for line in lines[1:]}
+
+
+def test_queries_sum_runs_and_list_removal_candidates_first() -> None:
+    run = _query_run({"a": _query(["x", "y"]), "b": _query(["x"])})
+    lines = format_queries(
+        [run, run], good={"p": {"y"}}, owners={"a": {"p"}, "b": {"p"}}
+    )
+    assert lines[0].split() == [
+        "requests",
+        "returned",
+        "only",
+        "good",
+        "drop",
+        "query",
+    ]
+    assert lines[1].split() == ["2", "2", "0", "0", "yes", "b"]
+    assert lines[2].split() == ["2", "4", "1", "1", "-", "a"]
+
+
+def test_queries_sharing_a_good_job_are_not_both_dropped() -> None:
+    run = _query_run({"a": _query(["x"]), "b": _query(["x"])})
+    rows = _rows(
+        format_queries([run], good={"p": {"x"}}, owners={"a": {"p"}, "b": {"p"}})
+    )
+    assert sorted(row[4] for row in rows.values()) == ["-", "yes"]
+
+
+def test_queries_of_another_profile_do_not_cover_a_job() -> None:
+    run = _query_run({"a": _query(["x"]), "b": _query(["x"])})
+    rows = _rows(
+        format_queries(
+            [run], good={"p": {"x"}, "q": {"x"}}, owners={"a": {"p"}, "b": {"q"}}
+        )
+    )
+    assert [rows["a"][4], rows["b"][4]] == ["-", "-"]
+
+
+def test_queries_mark_nothing_droppable_without_good_jobs() -> None:
+    run = _query_run({"a": _query(["x"])})
+    rows = _rows(format_queries([run], good={}, owners={"a": {"p"}}))
+    assert rows["a"][4] == "-"
+
+
+def test_queries_mark_missing_runs_and_failures() -> None:
+    runs = [
+        _query_run({"a": _query([], failed=True)}),
+        _query_run({"a": _query([]), "b": _query([])}),
+    ]
+    lines = format_queries(runs, good={}, owners={"a": {"p"}, "b": {"p"}})
+    assert lines[1].endswith("a  (failed 1)")
+    assert lines[2].endswith("b  (1 runs)")
+
+
+def test_queries_that_always_failed_are_not_dropped() -> None:
+    run = _query_run({"a": _query([], failed=True), "b": _query(["x"])})
+    rows = _rows(
+        format_queries([run], good={"p": {"x"}}, owners={"a": {"p"}, "b": {"p"}})
+    )
+    assert [rows["a"][4], rows["b"][4]] == ["-", "-"]
+
+
+def test_queries_no_profile_searches_are_left_out() -> None:
+    run = _query_run({"a": _query(["x"]), "old": _query(["x"])})
+    lines = format_queries([run], good={"p": {"x"}}, owners={"a": {"p"}})
+    assert _rows(lines) == {"a": ["1", "1", "1", "1", "-"]}
+
+
+def test_queries_without_data() -> None:
+    assert format_queries([_query_run(None)], good={}, owners={}) == []
