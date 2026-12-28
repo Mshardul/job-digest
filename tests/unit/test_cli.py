@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -191,3 +191,87 @@ def test_queries_counts_good_jobs_from_stored_evaluations(
     assert main(["queries"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1].split() == ["1", "2", "2", "1", "-", "Tech", "Lead"]
+
+
+def test_dupes_refuses_in_github_actions(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["dupes"], env={"GITHUB_ACTIONS": "true"}) == 2
+    assert "dupes refuses to run in GitHub Actions" in capsys.readouterr().err
+
+
+def test_dupes_rejects_days_below_one(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["dupes", "--days", "0"]) == 1
+    assert "--days must be at least 1" in capsys.readouterr().err
+
+
+def test_dupes_reports_stored_copies(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'd.db'}")
+    ensure_schema()
+    store = SQLAlchemyStore(Settings.from_env())
+    now = datetime.now(UTC)
+    store.upsert_jobs(
+        [
+            make_job(id=None, source=source, source_job_id=name, posted_at=posted)
+            for source, name, posted in (
+                ("himalayas", "a", now),
+                ("wwr", "b", now),
+                ("wwr", "old", now - timedelta(days=40)),
+            )
+        ]
+    )
+    store.close()
+    # The list file lands in the working directory, away from the migrations.
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["dupes"]) == 0
+    out = capsys.readouterr().out
+    assert "2 listings from 2 sources" in out
+    assert "Full list: review/dupes.txt" in out
+    assert "https://" not in out
+    listed = (tmp_path / "review" / "dupes.txt").read_text(encoding="utf-8")
+    assert "2 listings, 1 exact groups (1 cross-source), 0 near pairs" in listed
+    assert main(["dupes", "--days", "60"]) == 0
+    assert "3 listings" in capsys.readouterr().out
+    monkeypatch.setattr(
+        SQLAlchemyStore, "get_jobs_posted_since", lambda self, since: []
+    )
+    assert main(["dupes"]) == 0
+    assert "0 listings from 0 sources" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["preview", "dry-run"])
+def test_inspect_commands_stop_instead_of_migrating(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    command: str,
+) -> None:
+    database = tmp_path / "empty.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database}")
+    monkeypatch.setenv("JOB_DIGEST_PROFILE", PROFILE)
+    monkeypatch.chdir(Path(__file__).resolve().parents[2])
+
+    assert main([command], env={}) == 1
+
+    assert "schema does not match" in capsys.readouterr().err
+    with sqlite3.connect(database) as connection:
+        tables = connection.execute("SELECT name FROM sqlite_master").fetchall()
+    assert tables == []
+
+
+def test_opening_the_store_does_not_migrate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    database = tmp_path / "empty.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database}")
+
+    SQLAlchemyStore(Settings.from_env()).close()
+
+    with sqlite3.connect(database) as connection:
+        tables = connection.execute("SELECT name FROM sqlite_master").fetchall()
+    assert tables == []

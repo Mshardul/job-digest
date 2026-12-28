@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, update
 
 from job_digest.config.settings import Settings
 from job_digest.models.job import Job
-from job_digest.processing.normalize import normalize_title
 from job_digest.storage.base import (
+    DuplicateRow,
     JobEvaluation,
     JobStoreFailure,
     RunRecord,
@@ -42,7 +42,7 @@ from job_digest.storage.tables import (
 
 
 class SQLAlchemyStore:
-    def __init__(self, settings: Settings, *, migrate: bool = True) -> None:
+    def __init__(self, settings: Settings, *, migrate: bool = False) -> None:
         self._settings = settings
         database_url = os.getenv("DATABASE_URL")
         if not database_url:
@@ -155,6 +155,75 @@ class SQLAlchemyStore:
                 )
             rows = session.execute(query).scalars().all()
             return [self._row_to_job(row) for row in rows]
+
+    def get_jobs_posted_since(self, since: datetime) -> list[Job]:
+        with session_scope(self._engine) as session:  # type: Session
+            query = select(JobTable).where(JobTable.posted_at >= since)
+            rows = session.execute(query).scalars().all()
+            return [self._row_to_job(row) for row in rows]
+
+    def duplicate_rows(self) -> list[DuplicateRow]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(
+                    JobTable.id,
+                    JobTable.company_normalized,
+                    JobTable.title,
+                    JobTable.posted_at,
+                    JobTable.first_seen_at,
+                    JobTable.duplicate_of,
+                )
+            ).all()
+            return [
+                DuplicateRow(
+                    id=row.id,
+                    company_normalized=row.company_normalized,
+                    title=row.title,
+                    posted_at=self._ensure_utc(row.posted_at),
+                    first_seen_at=self._ensure_utc(row.first_seen_at),
+                    duplicate_of=row.duplicate_of,
+                )
+                for row in rows
+            ]
+
+    def set_duplicate_of(self, changes: Mapping[int, int | None]) -> None:
+        if not changes:
+            return
+        with session_scope(self._engine) as session:  # type: Session
+            session.execute(
+                update(JobTable),
+                [
+                    {"id": job_id, "duplicate_of": original}
+                    for job_id, original in changes.items()
+                ],
+            )
+
+    def sent_group_ids(self, user_id: str, profile_id: str) -> set[int]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(func.coalesce(JobTable.duplicate_of, JobTable.id))
+                .join(SentHistoryTable, SentHistoryTable.job_id == JobTable.id)
+                .where(
+                    SentHistoryTable.user_id == user_id,
+                    SentHistoryTable.profile_id == profile_id,
+                )
+            ).scalars()
+            return set(rows)
+
+    def sent_titles_since(
+        self, user_id: str, profile_id: str, since: datetime
+    ) -> set[tuple[str, str]]:
+        with session_scope(self._engine) as session:  # type: Session
+            rows = session.execute(
+                select(JobTable.company_normalized, JobTable.title)
+                .join(SentHistoryTable, SentHistoryTable.job_id == JobTable.id)
+                .where(
+                    SentHistoryTable.user_id == user_id,
+                    SentHistoryTable.profile_id == profile_id,
+                    SentHistoryTable.sent_at >= since,
+                )
+            ).all()
+            return {(row[0], row[1]) for row in rows}
 
     def job_ids_by_source_ids(
         self, source: str, source_job_ids: Iterable[str]
@@ -422,22 +491,6 @@ class SQLAlchemyStore:
             ).scalars()
             return set(rows)
 
-    def sent_job_keys(self, user_id: str, profile_id: str) -> set[tuple[str, str, str]]:
-        with session_scope(self._engine) as session:  # type: Session
-            rows = session.execute(
-                select(
-                    JobTable.source,
-                    JobTable.company_normalized,
-                    JobTable.title,
-                )
-                .join(SentHistoryTable, SentHistoryTable.job_id == JobTable.id)
-                .where(
-                    SentHistoryTable.user_id == user_id,
-                    SentHistoryTable.profile_id == profile_id,
-                )
-            )
-            return {(row[0], row[1], normalize_title(row[2])) for row in rows}
-
     def sent_rows(self, user_id: str) -> list[SentRow]:
         with session_scope(self._engine) as session:  # type: Session
             sent = session.execute(
@@ -655,6 +708,7 @@ class SQLAlchemyStore:
 
         return JobModel(
             id=row.id,
+            duplicate_of=row.duplicate_of,
             source=row.source,  # type: ignore[arg-type]
             source_job_id=row.source_job_id,
             source_url=row.source_url,

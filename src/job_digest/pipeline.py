@@ -13,7 +13,8 @@ from typing import Any, Literal
 from job_digest.config.profile import Profile
 from job_digest.config.settings import Settings, SourceSettings
 from job_digest.models.job import Job
-from job_digest.processing.dedupe import drop_cross_source_duplicates
+from job_digest.processing.dedupe import one_per_group
+from job_digest.processing.duplicates import changed_marks
 from job_digest.processing.fingerprint import job_fingerprint
 from job_digest.processing.gates import evaluate_gates
 from job_digest.processing.queries import himalayas_queries, union_queries
@@ -246,6 +247,13 @@ def run_pipeline(
         len(store_failures),
     )
 
+    # On every run, so a send without a fetch never reads unmarked rows.
+    marks = changed_marks(
+        storage.duplicate_rows(), timedelta(days=settings.max_age_days)
+    )
+    storage.set_duplicate_of(marks)
+    logger.info("marked duplicates: %s changed", len(marks))
+
     funnel = {
         "fetched": len({(job.source, job.source_job_id) for job in fetched}),
         "new": len(new_keys),
@@ -419,9 +427,10 @@ def run_pipeline(
                 len(evaluations),
             )
             selected, thin_day = select_jobs(
-                drop_cross_source_duplicates(
+                one_per_group(
                     scored,
-                    storage.sent_job_keys(profile.user_id, profile.id),
+                    storage.sent_group_ids(profile.user_id, profile.id),
+                    storage.sent_titles_since(profile.user_id, profile.id, since),
                     profile.min_fit,
                     recent_after=now - timedelta(days=settings.recent_days),
                 ),

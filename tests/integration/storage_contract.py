@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import create_engine, inspect, select
+from sqlalchemy.exc import IntegrityError
 
 from job_digest.models.job import Job
 from job_digest.storage.base import JobEvaluation, SentRecord
@@ -400,26 +402,6 @@ def assert_batch_match_and_evaluation_reads(
     assert evaluations[job.id].fit == evaluation.fit
 
 
-def assert_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
-    store.upsert_jobs([sample_job])
-    job = store.get_job(sample_job.source, sample_job.source_job_id)
-    assert job is not None
-    assert job.id is not None
-    store.add_sent(
-        SentRecord(
-            user_id="test-user",
-            profile_id="a",
-            job_id=job.id,
-            sent_at=datetime(2024, 1, 16, 9, 30, 0, tzinfo=UTC),
-            run_id=1,
-        )
-    )
-    assert store.sent_job_keys("test-user", "a") == {
-        (job.source, job.company_normalized, job.title_normalized)
-    }
-    assert store.sent_job_keys("test-user", "b") == set()
-
-
 def assert_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> None:
     store.upsert_jobs([sample_job])
     stored = store.get_job(sample_job.source, sample_job.source_job_id)
@@ -591,3 +573,134 @@ def assert_tracking_partial_update(store: SQLAlchemyStore, sample_job: Job) -> N
     [row] = store.sent_rows("u1")
     assert (row.status, row.note, row.applied_at) == ("applied", "", _day(3))
     assert _history_length(store) == 1
+
+
+def assert_jobs_posted_since(store: SQLAlchemyStore, sample_job: Job) -> None:
+    since = datetime(2026, 12, 1, tzinfo=UTC)
+    store.upsert_jobs(
+        [
+            sample_job.model_copy(
+                update={"source_job_id": name, "posted_at": since + offset}
+            )
+            for name, offset in (
+                ("before", -timedelta(seconds=1)),
+                ("at", timedelta()),
+                ("after", timedelta(days=1)),
+            )
+        ]
+    )
+    found = store.get_jobs_posted_since(since)
+    assert sorted(job.source_job_id for job in found) == ["after", "at"]
+
+
+def _two_jobs(store: SQLAlchemyStore, sample_job: Job) -> tuple[int, int]:
+    store.upsert_jobs(
+        [sample_job.model_copy(update={"source_job_id": key}) for key in ("a", "b")]
+    )
+    ids = store.job_ids_by_source_ids(sample_job.source, ["a", "b"])
+    return ids["a"], ids["b"]
+
+
+def assert_duplicate_marks_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
+    first, second = _two_jobs(store, sample_job)
+    store.set_duplicate_of({second: first})
+    marked = store.get_job(sample_job.source, "b")
+    assert marked is not None and marked.duplicate_of == first
+    rows = {row.id: row for row in store.duplicate_rows()}
+    assert rows[second].duplicate_of == first
+    assert rows[first].duplicate_of is None
+    assert rows[first].posted_at.tzinfo is not None
+    assert rows[first].first_seen_at.tzinfo is not None
+    store.set_duplicate_of({second: None})
+    assert all(row.duplicate_of is None for row in store.duplicate_rows())
+
+
+def assert_upsert_keeps_duplicate_mark(store: SQLAlchemyStore, sample_job: Job) -> None:
+    first, second = _two_jobs(store, sample_job)
+    store.set_duplicate_of({second: first})
+    store.upsert_jobs(
+        [sample_job.model_copy(update={"source_job_id": "b", "title": "New Title"})]
+    )
+    job = store.get_job(sample_job.source, "b")
+    assert job is not None
+    assert (job.title, job.duplicate_of) == ("New Title", first)
+
+
+def assert_sent_group_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    first, second = _two_jobs(store, sample_job)
+    store.upsert_jobs([sample_job.model_copy(update={"source_job_id": "c"})])
+    third = store.job_ids_by_source_ids(sample_job.source, ["c"])["c"]
+    store.set_duplicate_of({second: first})
+    for job_id in (second, third):
+        store.add_sent(
+            SentRecord(
+                user_id="test-user",
+                profile_id="a",
+                job_id=job_id,
+                sent_at=datetime(2026, 1, 16, 9, 30, tzinfo=UTC),
+                run_id=1,
+            )
+        )
+    assert store.sent_group_ids("test-user", "a") == {first, third}
+    assert store.sent_group_ids("test-user", "b") == set()
+
+
+def assert_sent_titles_since(store: SQLAlchemyStore, sample_job: Job) -> None:
+    since = datetime(2026, 1, 10, tzinfo=UTC)
+    for key, profile_id, offset in (
+        ("old", "a", -timedelta(seconds=1)),
+        ("at", "a", timedelta()),
+        ("other", "b", timedelta(days=1)),
+    ):
+        job = sample_job.model_copy(update={"source_job_id": key, "title": key})
+        store.upsert_jobs([job])
+        job_id = store.job_ids_by_source_ids(job.source, [key])[key]
+        store.add_sent(
+            SentRecord(
+                user_id="test-user",
+                profile_id=profile_id,
+                job_id=job_id,
+                sent_at=since + offset,
+                run_id=1,
+            )
+        )
+    assert store.sent_titles_since("test-user", "a", since) == {
+        (sample_job.company_normalized, "at")
+    }
+
+
+JOB_REFERENCES = (
+    "profile_job_matches",
+    "job_evaluations",
+    "sent_history",
+    "job_status",
+    "job_status_history",
+    "job_verdicts",
+    "fill_attempts",
+)
+
+
+def assert_user_tables_reference_jobs(store: SQLAlchemyStore) -> None:
+    # A fresh connection: SQLite keeps the schema one saw before migrating.
+    engine = create_engine(store._engine.url)
+    inspector = inspect(engine)
+    for table in JOB_REFERENCES:
+        targets = [
+            (key["constrained_columns"], key["referred_table"])
+            for key in inspector.get_foreign_keys(table)
+        ]
+        assert (["job_id"], "jobs") in targets, table
+    engine.dispose()
+
+
+def assert_unknown_job_is_refused(store: SQLAlchemyStore) -> None:
+    with pytest.raises(IntegrityError):
+        store.add_sent(
+            SentRecord(
+                user_id="test-user",
+                profile_id="a",
+                job_id=999999,
+                sent_at=datetime(2026, 1, 16, tzinfo=UTC),
+                run_id=1,
+            )
+        )

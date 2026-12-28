@@ -43,7 +43,7 @@ def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 def seed_verdict(profile_id: str) -> None:
     """One sent job, marked good for one profile."""
-    store = SQLAlchemyStore(Settings.from_env())
+    store = SQLAlchemyStore(Settings.from_env(), migrate=True)
     now = datetime(2026, 1, 1, tzinfo=UTC)
     store.upsert_jobs(
         [

@@ -84,7 +84,7 @@ def _add(
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SQLAlchemyStore:
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'review.db'}")
-    database = SQLAlchemyStore(Settings.from_env())
+    database = SQLAlchemyStore(Settings.from_env(), migrate=True)
     yield database
     database.close()
 

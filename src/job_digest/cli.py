@@ -29,6 +29,7 @@ from job_digest.config.profile import Profile, load_profiles, validate_profile
 from job_digest.config.settings import Settings
 from job_digest.local_server import make_server
 from job_digest.pipeline import run_pipeline
+from job_digest.processing.dupes import format_dupes, format_summary
 from job_digest.processing.queries import himalayas_queries
 from job_digest.redaction import setup_logging
 from job_digest.report import (
@@ -40,7 +41,7 @@ from job_digest.report import (
 from job_digest.review import build_rows, write_csv
 from job_digest.sources.http import HttpClient, RequestCounter
 from job_digest.storage.base import RunRecord
-from job_digest.storage.schema import ensure_schema
+from job_digest.storage.schema import ensure_schema, schema_is_current
 from job_digest.tracker.feedback import format_feedback
 from job_digest.tracker.server import TrackerApp
 from job_digest.wingman.answers import AnswersError, load_answers
@@ -92,6 +93,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     queries.add_argument(
         "--runs", type=int, default=7, help="how many runs (default 7)"
+    )
+    dupes = subparsers.add_parser(
+        "dupes", help="List likely duplicate stored jobs (local only)"
+    )
+    dupes.add_argument(
+        "--days", type=int, help="how far back (default: the maximum job age)"
     )
     tracker = subparsers.add_parser(
         "tracker",
@@ -230,7 +237,7 @@ def _cmd_export_review(env: Mapping[str, str]) -> int:
         return 1
     since = datetime.now(UTC) - timedelta(days=settings.max_age_days)
     try:
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
         try:
             for profile in profiles:
                 rows = build_rows(store, profile, since)
@@ -262,7 +269,7 @@ def _cmd_explain(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         print(f"unknown profile: {', '.join(sorted(unknown))}", file=sys.stderr)
         return 1
     try:
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
         try:
             job = store.find_job(args.job)
             if job is None or job.id is None:
@@ -295,7 +302,7 @@ def _cmd_funnel(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     try:
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
         try:
             lines = format_funnel(store.get_recent_runs(args.runs))
         finally:
@@ -303,6 +310,36 @@ def _cmd_funnel(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     except (RuntimeError, SQLAlchemyError) as exc:
         return _database_failure("funnel", exc)
     print("\n".join(lines) if lines else "no runs stored")
+    return 0
+
+
+def _cmd_dupes(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if _in_actions(env):
+        print("dupes refuses to run in GitHub Actions", file=sys.stderr)
+        return 2
+    if args.days is not None and args.days < 1:
+        print("--days must be at least 1", file=sys.stderr)
+        return 1
+    settings = Settings.from_env()
+    try:
+        ensure_required_env_vars({"DATABASE_URL"})
+    except MissingRequiredEnvVarsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    days = args.days or settings.max_age_days
+    try:
+        store = storage_pkg.SQLAlchemyStore(settings)
+        try:
+            jobs = store.get_jobs_posted_since(datetime.now(UTC) - timedelta(days=days))
+        finally:
+            store.close()
+    except (RuntimeError, SQLAlchemyError) as exc:
+        return _database_failure("dupes", exc)
+    path = Path("review") / "dupes.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(format_dupes(jobs)) + "\n", encoding="utf-8")
+    print("\n".join(format_summary(jobs, days)))
+    print(f"\nFull list: {path}")
     return 0
 
 
@@ -321,7 +358,7 @@ def _cmd_queries(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     try:
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
         try:
             # Preview and send runs hold no query stats, so look further back.
             runs = [
@@ -384,7 +421,7 @@ def _cmd_tracker(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         return 1
     try:
         ensure_schema()
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
     except (RuntimeError, SQLAlchemyError) as exc:
         return _database_failure("tracker", exc)
     try:
@@ -436,7 +473,7 @@ def _cmd_feedback(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if wanted:
         profiles = [profile for profile in profiles if profile.id in wanted]
     try:
-        store = storage_pkg.SQLAlchemyStore(settings, migrate=False)
+        store = storage_pkg.SQLAlchemyStore(settings)
         try:
             user_ids = {profile.user_id for profile in profiles}
             sent = {user_id: store.sent_rows(user_id) for user_id in user_ids}
@@ -565,6 +602,7 @@ def _run_command(
     profile_ids: list[str] | None,
     env: Mapping[str, str],
     refuse_in_actions: str | None = None,
+    check_schema_only: str | None = None,
 ) -> int:
     in_actions = _in_actions(env)
     if refuse_in_actions and in_actions:
@@ -609,9 +647,17 @@ def _run_command(
         profiles = [profile for profile in profiles if profile.enabled]
 
     logger = logging.getLogger(__name__)
-    logger.info("migrating database")
     try:
-        ensure_schema()
+        if check_schema_only is None:
+            logger.info("migrating database")
+            ensure_schema()
+        elif not schema_is_current():
+            print(
+                f"{check_schema_only}: database schema does not match this code. "
+                "If the code is newer, `job-digest fetch` upgrades it.",
+                file=sys.stderr,
+            )
+            return 1
         setup_logging(_load_profiles_for_logging())
         logger.info("opening database")
         store = storage_pkg.SQLAlchemyStore(settings)
@@ -697,6 +743,8 @@ def main(
         return _cmd_explain(args, env)
     if args.command == "funnel":
         return _cmd_funnel(args, env)
+    if args.command == "dupes":
+        return _cmd_dupes(args, env)
     if args.command == "queries":
         return _cmd_queries(args, env)
     if args.command == "tracker":
@@ -716,6 +764,7 @@ def main(
             enabled_only=False,
             profile_ids=args.profiles,
             refuse_in_actions="dry-run",
+            check_schema_only="dry-run",
             env=env,
         )
     if args.command == "fetch":
@@ -737,6 +786,7 @@ def main(
             enabled_only=False,
             profile_ids=args.profiles,
             refuse_in_actions="preview",
+            check_schema_only="preview",
             env=env,
         )
     if args.command == "send":

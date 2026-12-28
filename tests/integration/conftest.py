@@ -27,7 +27,7 @@ def temp_db() -> Iterator[str]:
 def store(temp_db: str) -> Iterator[SQLAlchemyStore]:
     os.environ["DATABASE_URL"] = temp_db
     settings = Settings.from_env()
-    db_store = SQLAlchemyStore(settings)
+    db_store = SQLAlchemyStore(settings, migrate=True)
     yield db_store
     db_store.close()
 

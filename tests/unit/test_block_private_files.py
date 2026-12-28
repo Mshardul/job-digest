@@ -27,4 +27,5 @@ def test_examples_and_existing_rules_unchanged() -> None:
     assert not is_blocked("private.example/answers.example.yaml")
     assert not is_blocked("profile.example.yaml")
     assert is_blocked("review/backend-lead.csv")
+    assert is_blocked("review/dupes.txt")
     assert is_blocked("profile.yaml")

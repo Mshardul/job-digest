@@ -144,7 +144,7 @@ def store() -> SQLAlchemyStore:
     handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
     handle.close()
     os.environ["DATABASE_URL"] = f"sqlite:///{handle.name}"
-    db = SQLAlchemyStore(Settings.from_env())
+    db = SQLAlchemyStore(Settings.from_env(), migrate=True)
     yield db
     db.close()
     os.unlink(handle.name)
@@ -595,3 +595,66 @@ def test_run_saves_per_query_stats(
     saved = next(iter(store.get_recent_runs(1))).source_stats["himalayas"]["queries"]
     assert saved["a"] == {"requests": 1, "ids": ["x", "y"], "failed": False}
     assert saved["b"] == {"requests": 2, "ids": ["x"], "failed": True}
+
+
+def test_run_marks_copies(
+    store: SQLAlchemyStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    wwr = FakeSource([_job("copy").model_copy(update={"source": "wwr"})])
+    wwr.name = "wwr"
+    with caplog.at_level("INFO", logger="job_digest.pipeline"):
+        _run(store, monkeypatch, sources=[FakeSource([_job()]), wwr], send=False)
+    original = store.get_job("himalayas", "job-1")
+    copy = store.get_job("wwr", "copy")
+    assert original is not None and copy is not None
+    assert (original.duplicate_of, copy.duplicate_of) == (None, original.id)
+    assert "marked duplicates: 1 changed" in caplog.text
+    assert "Northwind" not in caplog.text
+    assert "Tech Lead" not in caplog.text
+
+
+def test_open_copy_is_sent_when_original_is_closed(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = _job("closed").model_copy(update={"regions": ["Spain"]})
+    open_copy = _job("open").model_copy(update={"regions": ["India"]})
+    summary, _ = _run(store, monkeypatch, sources=[FakeSource([closed, open_copy])])
+    copy = store.get_job("himalayas", "open")
+    assert copy is not None and copy.id is not None
+    assert copy.duplicate_of is not None
+    assert [result.selected for result in summary.per_profile.values()] == [1, 1]
+    assert store.has_been_sent("me", "platform", copy.id)
+
+
+def test_sent_copy_blocks_its_group(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(store, monkeypatch)
+    later = FakeSource([_job("job-1"), _job("job-2")])
+    summary, _ = _run(store, monkeypatch, sources=[later])
+    assert [result.selected for result in summary.per_profile.values()] == [0, 0]
+
+
+def _posted(job_id: str, days_ago: int) -> Job:
+    return _job(job_id).model_copy(update={"posted_at": NOW - timedelta(days=days_ago)})
+
+
+def test_repost_across_the_window_edge_is_not_resent(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original, copy = _posted("a", 40), _posted("b", 11)
+    _run(store, monkeypatch, sources=[FakeSource([original, copy])])
+    summary, _ = _run(store, monkeypatch, sources=[FakeSource([_posted("c", 9)])])
+    later = store.get_job("himalayas", "c")
+    assert later is not None and later.duplicate_of is None
+    assert [result.selected for result in summary.per_profile.values()] == [0, 0]
+
+
+def test_one_email_never_holds_a_title_twice(
+    store: SQLAlchemyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = [_posted("a", 40), _posted("b", 11), _posted("c", 9)]
+    summary, _ = _run(store, monkeypatch, sources=[FakeSource(jobs)])
+    assert [result.selected for result in summary.per_profile.values()] == [1, 1]

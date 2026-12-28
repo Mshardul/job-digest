@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Privacy and security guards. Every guard listed here is in place.
 ---
 
@@ -35,7 +35,7 @@ Agents working in this repository must not read private files.
 
 - **gitleaks** scans staged changes for secrets.
 - **Private-key detector** (`detect-private-key`).
-- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml`, any `*.db` / `*.sqlite` / `*.sqlite3` file, any `review/*.csv` export, and anything under `private/`, even if `.gitignore` is bypassed with `git add -f`.
+- **Blocked-file hook** (`scripts/block_private_files.py`) rejects `.env`, `profile.yaml`, any `*.db` / `*.sqlite` / `*.sqlite3` file, and anything under `review/` or `private/`, even if `.gitignore` is bypassed with `git add -f`.
 
 ### 2.2 CI (every push and pull request)
 

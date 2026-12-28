@@ -12,6 +12,8 @@ class Job(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: int | None = None
+    # The listing this one is a copy of. Set by marking, never by a source.
+    duplicate_of: int | None = None
     source: Literal["himalayas", "jobicy", "remoteok", "wwr"]
     source_job_id: str
     source_url: str

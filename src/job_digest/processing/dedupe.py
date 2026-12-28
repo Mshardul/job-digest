@@ -1,4 +1,4 @@
-"""Skip a job that another source already covers."""
+"""Send one listing for each job."""
 
 from __future__ import annotations
 
@@ -10,68 +10,52 @@ from job_digest.processing.scoring import ScoreResult
 
 PRIMARY_SOURCE = "himalayas"
 
-JobKey = tuple[str, str]
+
+def _group(job: Job) -> int | None:
+    return job.duplicate_of or job.id
 
 
-def _key(company_normalized: str, title_normalized: str) -> JobKey | None:
-    if not company_normalized or not title_normalized:
-        return None
-    return company_normalized, title_normalized
+def _title_key(company_normalized: str, title: str) -> tuple[str, str] | None:
+    key = company_normalized, normalize_title(title)
+    return key if all(key) else None
 
 
-def drop_cross_source_duplicates(
+def one_per_group(
     scored: list[tuple[Job, ScoreResult]],
-    sent_keys: set[tuple[str, str, str]],
+    sent_groups: set[int],
+    sent_titles: set[tuple[str, str]],
     min_fit: int,
     recent_after: datetime | None = None,
 ) -> list[tuple[Job, ScoreResult]]:
-    """Keep one source per job among new, sent and primary copies.
+    """Drop what was already sent, and every copy but the best of the rest.
 
-    Jobs from the same source are never matched against each other.
+    A title is matched as well as the mark, because a repost past the window is
+    marked as a new job. `scored` holds only copies the profile is open to, so a
+    closed original never hides an open copy.
     """
-    sent_sources: dict[JobKey, set[str]] = {}
-    for source, company, title in sent_keys:
-        key = _key(company, title)
-        if key:
-            sent_sources.setdefault(key, set()).add(source)
-    primary = {
-        key
-        for job, result in scored
-        if job.source == PRIMARY_SOURCE and result.fit >= min_fit
-        if (key := _key(job.company_normalized, normalize_title(job.title)))
-    }
-    kept: list[tuple[Job, ScoreResult]] = []
+    sent_keys = {_title_key(company, title) for company, title in sent_titles} - {None}
+    open_jobs = []
+    # Blocked first, so a job that cannot be sent never wins over one that can.
     for job, result in scored:
-        key = _key(job.company_normalized, normalize_title(job.title))
-        if key:
-            if sent_sources.get(key, set()) - {job.source}:
-                continue
-            if job.source != PRIMARY_SOURCE and key in primary:
-                continue
-        kept.append((job, result))
-    return _drop_weaker_copies(kept, min_fit, recent_after)
-
-
-def _drop_weaker_copies(
-    scored: list[tuple[Job, ScoreResult]],
-    min_fit: int,
-    recent_after: datetime | None,
-) -> list[tuple[Job, ScoreResult]]:
-    best: dict[JobKey, tuple[tuple[bool, int, datetime], str]] = {}
-    for job, result in scored:
-        key = _key(job.company_normalized, normalize_title(job.title))
-        if not key or job.source == PRIMARY_SOURCE or result.fit < min_fit:
+        key = _title_key(job.company_normalized, job.title)
+        if _group(job) not in sent_groups and key not in sent_keys:
+            open_jobs.append((key or _group(job), job, result))
+    best: dict[object, tuple[tuple[bool, bool, int, datetime, int], int]] = {}
+    for slot, job, result in open_jobs:
+        if slot is None or job.id is None or result.fit < min_fit:
             continue
-        # Ranked the way selection ranks, so the kept copy is never the weaker one.
-        recent = recent_after is None or job.posted_at >= recent_after
-        rank = (recent, result.score, job.posted_at)
-        if key not in best or rank > best[key][0]:
-            best[key] = (rank, job.source)
-    kept: list[tuple[Job, ScoreResult]] = []
-    for job, result in scored:
-        key = _key(job.company_normalized, normalize_title(job.title))
-        winner = best.get(key) if key else None
-        if winner and job.source not in (PRIMARY_SOURCE, winner[1]):
-            continue
-        kept.append((job, result))
-    return kept
+        # After the source, ranked the way selection ranks.
+        rank = (
+            job.source == PRIMARY_SOURCE,
+            recent_after is None or job.posted_at >= recent_after,
+            result.score,
+            job.posted_at,
+            -job.id,
+        )
+        if slot not in best or rank > best[slot][0]:
+            best[slot] = (rank, job.id)
+    return [
+        (job, result)
+        for slot, job, result in open_jobs
+        if slot not in best or best[slot][1] == job.id
+    ]

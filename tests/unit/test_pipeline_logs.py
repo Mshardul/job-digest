@@ -50,7 +50,7 @@ def test_logs_contain_no_job_or_profile_content(
     profiles = load_profiles()
     setup_logging(profiles)
 
-    store = SQLAlchemyStore(Settings.from_env())
+    store = SQLAlchemyStore(Settings.from_env(), migrate=True)
     job = Job(
         source="himalayas",
         source_job_id="secret-job",

@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Front page. Details live in docs/; this file points to them.
 ---
 
@@ -58,22 +58,13 @@ The commands are listed in [docs/SPEC.md §12](docs/SPEC.md#12-commands). Source
 
 ## Development
 
-```bash
-uv sync
-uv run pre-commit install
-uv run ruff format --check .
-uv run ruff check .
-uv run mypy src
-uv run pytest
-uv run pre-commit run --all-files
-```
-
-`uv run pytest` skips the Postgres tests. To run everything, start Docker and use:
-
-```bash
-make test          # starts a throwaway Postgres container, then runs all tests
-make test-db-stop  # removes the container
-```
+| Command | What it does |
+|---|---|
+| `make` | list every target |
+| `make setup` | install dependencies and pre-commit hooks |
+| `make check` | everything to pass before a pull request (needs Docker) |
+| `make test-fast` | tests without Docker; Postgres tests are skipped |
+| `make test-db-stop` | remove the test database container |
 
 To narrow a local run, set any of these in your shell; they win over `.env`:
 

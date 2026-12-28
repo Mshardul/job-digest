@@ -10,6 +10,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -54,8 +55,12 @@ class JobTable(Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     also_on: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    duplicate_of: Mapped[int | None] = mapped_column(
+        ForeignKey("jobs.id", name="fk_jobs_duplicate_of"), nullable=True
+    )
 
     __table_args__ = (
+        Index("ix_jobs_duplicate_of", "duplicate_of"),
         UniqueConstraint("source", "source_job_id", name="uq_job_source_source_job_id"),
         Index("ix_jobs_company_title", "company_normalized", "title_normalized"),
         Index("ix_jobs_posted_at", "posted_at"),
@@ -68,7 +73,11 @@ class ProfileJobMatchTable(Base):
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("jobs.id", name="fk_profile_job_matches_job_id"),
+        primary_key=True,
+    )
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -84,7 +93,11 @@ class JobEvaluationTable(Base):
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("jobs.id", name="fk_job_evaluations_job_id"),
+        primary_key=True,
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     fit: Mapped[int] = mapped_column(Integer, nullable=False)
     score: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -107,7 +120,9 @@ class SentHistoryTable(Base):
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", name="fk_sent_history_job_id"), primary_key=True
+    )
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     run_id: Mapped[int] = mapped_column(Integer, nullable=False)
 
@@ -116,7 +131,9 @@ class JobStatusTable(Base):
     __tablename__ = "job_status"
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", name="fk_job_status_job_id"), primary_key=True
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -129,7 +146,11 @@ class JobStatusHistoryTable(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    job_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    job_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("jobs.id", name="fk_job_status_history_job_id"),
+        nullable=False,
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -143,7 +164,9 @@ class JobVerdictTable(Base):
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", name="fk_job_verdicts_job_id"), primary_key=True
+    )
     verdict: Mapped[str] = mapped_column(String(8), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -178,7 +201,9 @@ class FillAttemptTable(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(String(64), nullable=False)
     profile_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    job_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", name="fk_fill_attempts_job_id"), nullable=False
+    )
     run_id: Mapped[str] = mapped_column(String(32), nullable=False)
     host: Mapped[str] = mapped_column(Text, nullable=False)
     live: Mapped[bool] = mapped_column(Boolean, nullable=False)

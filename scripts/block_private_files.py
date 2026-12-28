@@ -28,9 +28,7 @@ ALLOWED = (".env.example", "profile.example.yaml")
 def is_blocked(path: str) -> bool:
     parts = PurePosixPath(path.replace("\\", "/"))
     name = parts.name
-    if parts.parts[:1] == ("review",) and name.endswith(".csv"):
-        return True
-    if parts.parts[:1] == ("private",):
+    if parts.parts[:1] in (("review",), ("private",)):
         return True
     if name in ALLOWED:
         return False

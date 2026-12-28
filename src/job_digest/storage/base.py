@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
 from job_digest.models.job import Job
+
+
+@dataclass(frozen=True)
+class DuplicateRow:
+    """The fields that decide whether a listing is a copy."""
+
+    id: int
+    company_normalized: str
+    title: str
+    posted_at: datetime
+    first_seen_at: datetime
+    duplicate_of: int | None
 
 
 class JobEvaluation(BaseModel):
@@ -115,6 +128,24 @@ class Storage(Protocol):
         self, user_id: str, profile_id: str, since: datetime
     ) -> Iterable[Job]: ...
 
+    def get_jobs_posted_since(self, since: datetime) -> list[Job]:
+        """Stored jobs of every source, whatever profile found them."""
+        ...
+
+    def duplicate_rows(self) -> list[DuplicateRow]: ...
+
+    def set_duplicate_of(self, changes: Mapping[int, int | None]) -> None: ...
+
+    def sent_group_ids(self, user_id: str, profile_id: str) -> set[int]:
+        """The original's id, or its own, for every job sent to the profile."""
+        ...
+
+    def sent_titles_since(
+        self, user_id: str, profile_id: str, since: datetime
+    ) -> set[tuple[str, str]]:
+        """Company key and title of each job sent to the profile since then."""
+        ...
+
     def job_ids_by_source_ids(
         self, source: str, source_job_ids: Iterable[str]
     ) -> dict[str, int]: ...
@@ -169,10 +200,6 @@ class Storage(Protocol):
     def has_been_sent(self, user_id: str, profile_id: str, job_id: int) -> bool: ...
 
     def sent_job_ids(self, user_id: str, profile_id: str) -> set[int]: ...
-
-    def sent_job_keys(self, user_id: str, profile_id: str) -> set[tuple[str, str, str]]:
-        """(source, company_normalized, title_normalized) of every sent job."""
-        ...
 
     def sent_rows(self, user_id: str) -> list[SentRow]:
         """Every sent job of a user, newest first."""

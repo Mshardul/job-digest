@@ -7,10 +7,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, insert, inspect, select
+from tests.unit.processing.helpers import make_job
 
 from job_digest.storage.schema import alembic_ini_path
-from job_digest.storage.tables import FillAttemptTable
+from job_digest.storage.tables import FillAttemptTable, JobTable
 from job_digest.wingman.fill.store import FillAttempt, FillStore, FillStoreError
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
@@ -43,8 +44,23 @@ def db_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'wingman.db'}"
 
 
+def _add_jobs(db_url: str, *ids: int) -> None:
+    rows = [
+        {
+            **make_job(source_job_id=str(job_id)).model_dump(),
+            "id": job_id,
+        }
+        for job_id in ids
+    ]
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(insert(JobTable), rows)
+    engine.dispose()
+
+
 def test_add_and_read_back(db_url: str) -> None:
     store = FillStore.open(db_url)
+    _add_jobs(db_url, 7, 8)
     store.add(_attempt())
     store.add(_attempt(job_id=8, outcome="skipped", blockers=()))
     engine = create_engine(db_url)

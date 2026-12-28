@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-23
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Append-only log of decisions. New entries go at the bottom.
 ---
 
@@ -122,3 +122,15 @@ Verdicts give real data for tuning scores. A separate command keeps the database
 ## 2026-12-28 — Add Jobicy and RemoteOK before the dedupe merge
 
 More jobs is the current need; same-run copy skipping covers duplicates until the merge lands.
+
+## 2026-12-28 — Confirm in make before sending or replacing secrets
+
+A mistyped target could email or overwrite a secret, neither reversible. Typing the name stops accidents; the CLI and scheduled workflow stay unattended.
+
+## 2026-12-29 — Mark duplicates in a column, send one per group
+
+One stored definition of the same job serves sending and later features. Nothing is deleted, and each profile still gets a copy it can apply to.
+
+## 2026-12-29 — Inspect commands and stores never migrate
+
+A command that looks read-only must not change the real database, least of all from unmerged branch code.

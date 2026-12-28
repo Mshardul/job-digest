@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Task-oriented steps for running your own copy.
 ---
 
@@ -64,12 +64,13 @@ Or in one go with the CLI: `gh repo fork Mshardul/job-digest --clone`, then `cd 
 ### Step 3: Install and check
 
 ```bash
-uv sync
-uv run pre-commit install
-uv run pytest -q
+make setup
+make test-fast
 ```
 
-Expected: `uv sync` ends without errors; `pre-commit install` prints `pre-commit installed at .git/hooks/pre-commit`; the tests report no failures. A number of tests are skipped because they need a Postgres database; that is normal.
+`make` on its own lists every target.
+
+Expected: `make setup` ends without errors and prints `pre-commit installed at .git/hooks/pre-commit`; the tests report no failures. A number of tests are skipped because they need a Postgres database; that is normal.
 
 The pre-commit hook scans every commit for secrets and refuses private files such as `.env` and `profile.yaml`. Keep it installed.
 
@@ -93,11 +94,10 @@ Sending from your own address to your own address is the simplest setup.
 ### Step 6: Create your local files
 
 ```bash
-cp .env.example .env
-cp profile.example.yaml profile.yaml
+make init
 ```
 
-Both files are private and git ignores them. Do not paste either into a chat, an issue or an AI tool.
+It creates `.env` and `profile.yaml` from the examples and never overwrites an existing file. Both files are private and git ignores them. Do not paste either into a chat, an issue or an AI tool.
 
 **`.env`** holds credentials: `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `NOTIFY_TO` (who gets the digests) and optionally `ALERT_TO`. Put quotes around any value containing `&`.
 
@@ -127,7 +127,7 @@ Expected: it ends by saying the profile is valid. Errors name the profile and th
 ### Step 8: Try it locally, nothing is sent
 
 ```bash
-make dry-run
+make preview-fresh
 ```
 
 This fetches listings, scores them for every profile and prints the email that would be sent for each, with scores. It takes a few minutes because requests are spaced out. It never sends mail and refuses to run in GitHub Actions, because the output contains job content. After one fetch, `make preview` re-scores stored jobs without fetching, and `make preview PROFILE=<id>` shows one profile.
@@ -151,10 +151,10 @@ In your fork: **Settings → Secrets and variables → Actions → New repositor
 
 ```bash
 gh secret set SMTP_HOST --repo <you>/job-digest                     # prompts for the value
-gh secret set JOB_DIGEST_PROFILE --repo <you>/job-digest < profile.yaml
+make push-profile
 ```
 
-A missing required secret stops the run with a message that names it. When you change a profile, update `JOB_DIGEST_PROFILE` and bump that profile's `profile_version`.
+A missing required secret stops the run with a message that names it. When you change a profile, run `make push-profile` and bump that profile's `profile_version`.
 
 ### Step 10: Turn on the security settings
 
@@ -165,9 +165,16 @@ Follow [Repository security setup](#repository-security-setup-github-settings) b
 GitHub disables scheduled workflows on new forks. Open the **Actions** tab, press **I understand my workflows, go ahead and enable them**, then run the digest by hand:
 
 ```bash
-gh workflow run digest.yml --repo <you>/job-digest
-gh run watch --repo <you>/job-digest
+make trigger
 ```
+
+It asks you to type `trigger`. Then look at the run:
+
+```bash
+make logs
+```
+
+While the run is still going this shows its progress; run it again once it has finished to see the full log.
 
 Expected: the run finishes green, and the log shows counts only, never job titles, companies or addresses. One email per enabled profile arrives at `NOTIFY_TO`. The first one may land in spam; mark it **Not spam** once.
 
@@ -243,15 +250,15 @@ After secrets are set, open **Actions → digest → Run workflow** to run it by
 
 Do this locally, never in Actions: the commands print job content, so they refuse to run there.
 
-1. `make dry-run`, then read each profile's would-be email. Note jobs you would not apply to and good jobs that are missing.
-2. `make review` writes `review/<profile>.csv`: the jobs sent, the best ones not sent, and a sample of rejected ones with the reason. Type your opinion in the `verdict` column. These files are private and git ignores them.
+1. `make preview-fresh`, then read each profile's would-be email. Note jobs you would not apply to and good jobs that are missing.
+2. `make export-review` writes `review/<profile>.csv`: the jobs sent, the best ones not sent, and a sample of rejected ones with the reason. Type your opinion in the `verdict` column. These files are private and git ignores them.
 3. Change the profile: role tiers and points, skill weights and aliases, `skills_saturation`, `min_fit`, exclusions. A skill that matches the wrong thing gets `case_sensitive`, `require_near` or `scope: title_tags` (SPEC §7.3).
 4. Bump that profile's `profile_version`, then `make preview PROFILE=<id>` to re-score stored jobs without fetching.
-5. Repeat until the list looks right. Then update the `JOB_DIGEST_PROFILE` secret with the new file.
+5. Repeat until the list looks right. Then run `make push-profile`.
 
-To see why one job scored as it did, run `uv run job-digest explain <job id or URL>`. To see the counts of recent runs, run `uv run job-digest funnel`. Both are local only.
+To see why one job scored as it did, run `make explain JOB='<job id or URL>'` (keep the quotes: a URL with `&` breaks without them). To see the counts of recent runs, run `make funnel`. To list likely duplicate stored jobs, run `make dupes`, or `make dupes DAYS=60` for a longer window. All three are local only.
 
-**Mark the jobs you were sent.** `uv run job-digest tracker` prints a link to a page listing every emailed job: mark each good or bad, set where the application stands and add a note. `uv run job-digest feedback` then counts your good and bad marks by score band, role tier and skill, to guide step 3. Run `tracker` once before the first `feedback`, as it creates the tables. The tracker updates the database schema when it starts, so with your real database, first run it only after that change is on `main`; otherwise the scheduled run fails.
+**Mark the jobs you were sent.** `make tracker` prints a link to a page listing every emailed job: mark each good or bad, set where the application stands and add a note. `make feedback` then counts your good and bad marks by score band, role tier and skill, to guide step 3. Run `tracker` once before the first `feedback`, as it creates the tables. The tracker updates the database schema when it starts, so with your real database, first run it only after that change is on `main`; otherwise the scheduled run fails.
 
 Signs to look for: many jobs excluded as `role` means your tiers are too narrow; an empty email with plenty of fetched jobs usually means `min_fit` is too high.
 
@@ -283,7 +290,7 @@ Wingman answers application-form questions from your own handbook of prepared an
 
 Matching is by wording, so a rewording you have not stored comes back `UNSURE`. Add the new wording to that entry's `variants` and it will match. The thresholds are constants in `src/job_digest/wingman/matcher.py`; tune them once you have seen real forms.
 
-**Web page.** `uv run job-digest wingman-web` prints a link to open. Paste either questions, one per line, or the form's HTML: in the browser's developer tools, right-click the element that holds the form, then Copy, then Copy outerHTML. For a form in several steps, do this once per step. Ticked and crossed matches appear under Feedback lists; use Copy for AI to hand them to an agent that updates your answers file.
+**Web page.** `make wingman` prints a link to open. Paste either questions, one per line, or the form's HTML: in the browser's developer tools, right-click the element that holds the form, then Copy, then Copy outerHTML. For a form in several steps, do this once per step. Ticked and crossed matches appear under Feedback lists; use Copy for AI to hand them to an agent that updates your answers file.
 
 **Optional: the Claude skill.** `wingman` does the same matching by meaning when you open the repository in Claude Code and paste questions or a screenshot. It sends your answers to Claude, so use it only if you want that. The question collector in `src/job_digest/wingman/` refuses any host that is not on its allowlist.
 
@@ -291,7 +298,7 @@ Matching is by wording, so a rewording you have not stored comes back `UNSURE`. 
 
 ## 6. Stay up to date
 
-Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically at the start of every run. If a release changes the profile format, update your local `profile.yaml`, run `make validate`, then update the `JOB_DIGEST_PROFILE` secret.
+Releases are tagged and listed in `CHANGELOG.md`. Press **Sync fork** on your fork's GitHub page, pull it, and run `uv sync`. Database migrations apply automatically when `run`, `fetch`, `send` or `tracker` starts; `preview` only checks, so run `make preview-fresh` after an upgrade. If a release changes the profile format, update your local `profile.yaml`, run `make push-profile`.
 
 ### Check the database size
 
@@ -310,13 +317,14 @@ from pg_stat_user_tables order by pg_total_relation_size(relid) desc;
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | The run stops with a message naming a variable | A required secret or `.env` value is missing | Set it (step 9) and run again |
+| A command fails before doing anything | A tool or local file is missing | Run `make doctor` |
 | `make validate` reports an error | A profile field is wrong | The message names the profile and field; fix it in `profile.yaml` |
 | No scheduled run happened | Workflows are disabled on a new fork, or 60 days passed without activity | Open the **Actions** tab and enable them; run once by hand |
 | SMTP authentication fails | Normal password used, or 2-Step Verification is off | Create an app password (step 5) and update `SMTP_PASSWORD` |
 | No email arrived | Spam folder, or every profile is `enabled: false`, or nothing qualified | Check spam and mark **Not spam**; check `enabled`; an empty day still sends a short "no matches" email |
 | Database connection fails on the first try | Neon is waking up | It retries by itself; if it keeps failing set `JOB_DIGEST_DB_WARMUP_ON_START=true` |
 | Fetch fails with HTTP 429 | A source is rate limiting | The client backs off and retries; run again later. The run ends red if a query still failed |
-| `preview` or `dry-run` refuses to run | You ran it in GitHub Actions, where logs are public | Run it on your machine |
+| `preview` or `preview-fresh` refuses to run | You ran it in GitHub Actions, where logs are public | Run it on your machine |
 | Pre-commit blocks a commit with "Blocked private file" | A private file such as `.env`, `profile.yaml` or something in `private/` was staged | Unstage it with `git restore --staged <file>` |
 | Emails are noisy or empty | `min_fit` or the role tiers need tuning | See [Tune a profile](#4-tune-a-profile) |
-| Your profile change has no effect in the daily run | The secret still holds the old file | Update `JOB_DIGEST_PROFILE` |
+| Your profile change has no effect in the daily run | The secret still holds the old file | Run `make push-profile` |

@@ -6,11 +6,19 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
 
 from job_digest.config.settings import Settings
+
+
+def _enforce_foreign_keys(connection: DBAPIConnection, _record: object) -> None:
+    # SQLite ignores foreign keys unless each connection asks for them.
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
 
 
 def create_engine_with_retry(
@@ -20,6 +28,8 @@ def create_engine_with_retry(
     for attempt in range(max_retries):
         try:
             engine = create_engine(database_url, pool_pre_ping=True)
+            if engine.dialect.name == "sqlite":
+                event.listen(engine, "connect", _enforce_foreign_keys)
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
             return engine

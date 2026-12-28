@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-12-20
-last_updated: 2026-12-23
+last_updated: 2026-12-29
 note: Diagrams only. If a diagram disagrees with SPEC, SPEC wins.
 ---
 
@@ -216,8 +216,8 @@ flowchart TD
     end
 
     subgraph tune["Tuning loop (before and after going live)"]
-        t1["make dry-run:<br/>see each profile's would-be email"]
-        t2["make review:<br/>review/profile.csv with a verdict column"]
+        t1["make preview-fresh:<br/>see each profile's would-be email"]
+        t2["make export-review:<br/>review/profile.csv with a verdict column"]
         t3["Edit weights, min_fit, roles,<br/>bump profile_version,<br/>update the secret"]
         t1 --> t2 --> t3 --> t1
     end

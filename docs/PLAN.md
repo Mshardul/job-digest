@@ -1,7 +1,7 @@
 ---
 role: plan
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 status: open
 note: Open work only. Finished work is deleted from here; git history keeps it.
 ---
@@ -17,10 +17,8 @@ What is still to do. What the system does is in [SPEC.md](SPEC.md), the reasons 
    - Email `ALERT_TO` when a source returns zero jobs for 3 runs in a row (`alerts.silent_runs`), a migration fails, or the database is unreachable; then fail the workflow.
    - Add the `alerts.silent_runs` setting and its environment override to the settings and tests.
 3. **Dedupe, in small steps alongside alerts** (SPEC §5.4). Each step is switched on source by source as it proves itself.
-   - **Now:** merge copies of one job, keep the richest, fill `also_on`, and show it in the email. Today a copy is skipped instead, per profile and only across sources, and a Himalayas copy always wins.
-   - **Now:** a local, read-only `dupes` report listing near-duplicate pairs across stored jobs, to measure misses and false merges before changing rules. Add the command to SPEC §12 first.
+   - **Now:** merge copies of one job, keep the richest, fill `also_on`, and show it in the email. Today one copy is sent and the others are left out, unmerged.
    - **Later:** better company and title normalization with a fixture set of true and false pairs.
-   - **Later:** same-source reposts. SPEC §5.4 has no same-source condition, so a "same title, different location" pair from one source would merge; decide the rule and write it in SPEC first.
    - **Much later:** closed-job detection (SPEC §5.5), after a trial shows which sources return a complete feed.
 4. **Friends.** Run for a few days for the owner alone, then add friends (SPEC §2.3).
 

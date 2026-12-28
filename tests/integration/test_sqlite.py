@@ -15,30 +15,36 @@ from tests.integration.storage_contract import (
     assert_batch_match_and_evaluation_reads,
     assert_batch_upsert_keeps_same_id_across_sources,
     assert_batch_upsert_stores_every_job,
+    assert_duplicate_marks_round_trip,
     assert_evaluation_round_trip,
     assert_evaluations_are_separate_per_profile,
     assert_find_job_by_id_or_url,
     assert_job_round_trip,
+    assert_jobs_posted_since,
     assert_mark_evaluated_does_not_insert_match,
     assert_profile_job_candidates_are_per_profile,
     assert_same_job_can_be_sent_to_two_profiles,
+    assert_sent_group_ids_per_profile,
     assert_sent_history_round_trip,
     assert_sent_job_ids_per_profile,
-    assert_sent_job_keys_per_profile,
     assert_sent_rows_defaults,
     assert_sent_rows_order_and_user,
     assert_sent_rows_unscored,
     assert_sent_rows_utc,
+    assert_sent_titles_since,
     assert_tracking_history,
     assert_tracking_partial_update,
     assert_tracking_shared_verdict_not,
+    assert_unknown_job_is_refused,
+    assert_upsert_keeps_duplicate_mark,
+    assert_user_tables_reference_jobs,
 )
 
 
 def test_migrate_fresh_database(temp_db: str) -> None:
     os.environ["DATABASE_URL"] = temp_db
     settings = Settings.from_env()
-    store = SQLAlchemyStore(settings)
+    store = SQLAlchemyStore(settings, migrate=True)
     store.close()
 
     from sqlalchemy import create_engine, inspect
@@ -141,7 +147,7 @@ def test_source_job_id_column_accepts_listing_urls(temp_db: str) -> None:
     from sqlalchemy import create_engine, inspect
 
     os.environ["DATABASE_URL"] = temp_db
-    store = SQLAlchemyStore(Settings.from_env())
+    store = SQLAlchemyStore(Settings.from_env(), migrate=True)
     store.close()
     engine = create_engine(temp_db)
     columns = {column["name"]: column for column in inspect(engine).get_columns("jobs")}
@@ -364,10 +370,6 @@ def test_migration_creates_profile_keyed_tables(temp_db: str) -> None:
     engine.dispose()
 
 
-def test_sent_job_keys_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
-    assert_sent_job_keys_per_profile(store, sample_job)
-
-
 def test_find_job_by_id_or_url(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_find_job_by_id_or_url(store, sample_job)
 
@@ -398,3 +400,31 @@ def test_tracking_shared_verdict_not(store: SQLAlchemyStore, sample_job: Job) ->
 
 def test_tracking_partial_update(store: SQLAlchemyStore, sample_job: Job) -> None:
     assert_tracking_partial_update(store, sample_job)
+
+
+def test_jobs_posted_since(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_jobs_posted_since(store, sample_job)
+
+
+def test_duplicate_marks_round_trip(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_duplicate_marks_round_trip(store, sample_job)
+
+
+def test_upsert_keeps_duplicate_mark(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_upsert_keeps_duplicate_mark(store, sample_job)
+
+
+def test_sent_group_ids_per_profile(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_group_ids_per_profile(store, sample_job)
+
+
+def test_sent_titles_since(store: SQLAlchemyStore, sample_job: Job) -> None:
+    assert_sent_titles_since(store, sample_job)
+
+
+def test_user_tables_reference_jobs(store: SQLAlchemyStore) -> None:
+    assert_user_tables_reference_jobs(store)
+
+
+def test_unknown_job_is_refused(store: SQLAlchemyStore) -> None:
+    assert_unknown_job_is_refused(store)

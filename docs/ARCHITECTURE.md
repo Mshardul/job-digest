@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Structure, configuration and deployment. For the file-by-file layout, read the repository.
 ---
 
@@ -87,14 +87,14 @@ Notes:
 - A real profile never appears in the repository, not even as the example. Docs and the spec describe how the profile works and use neutral sample values; anything private lives in the profile secret.
 - A GitHub secret cannot be read back once saved, so keep a local copy of `profile.yaml`.
 - One secret holds every profile. `job-digest validate-profile` checks every profile locally, and runs as the first step of every workflow. `run` sends only profiles with `enabled: true`; `dry-run` evaluates every profile unless `--profile <id>` is given.
-- Local commands load `.env` when it exists, and use `profile.yaml` when that file exists. GitHub Actions uses secrets only. A shell value wins over `.env`. Local make targets are `validate`, `fetch`, `preview`, `send`, `dry-run` and `run`, plus `test`, `test-db` and `test-db-stop` for tests against a throwaway Docker Postgres. Those tests drop every table and refuse a database whose name does not end in `_test`.
+- Local commands load `.env` when it exists, and use `profile.yaml` when that file exists. GitHub Actions uses secrets only. A shell value wins over `.env`. Make targets are listed in [SPEC.md](SPEC.md#12-commands); logic longer than a line lives in `scripts/make/`. The Postgres tests run against a throwaway Docker database. Those tests drop every table and refuse a database whose name does not end in `_test`.
 - Profile merge rules, ids and the `enabled` flag are defined in SPEC §2.4.
 - Settings overrides use the `JOB_DIGEST_` prefix (for example `JOB_DIGEST_RECENT_DAYS`, `JOB_DIGEST_ALERTS_ENABLED`, `JOB_DIGEST_DB_WARMUP_ON_START`).
 
 ## 5. Storage
 
 - **SQLAlchemy** for all database access, with portable column types (JSON for lists) and no dialect-specific SQL, so the same code runs on any SQLAlchemy-supported database. Jobs are shared across profiles. Evaluations and sent history are keyed by `(user_id, profile_id, job_id)`. Jobs are upserted in batches; a failed batch is retried row by row so one rejected value cannot roll back the page.
-- **Alembic** migrations are applied automatically at the start of every run. A failed migration stops the run and raises an alert.
+- **Alembic** migrations are applied only on an explicit upgrade call, never by opening a store; SPEC lists the commands that make it. A failed migration stops the run and raises an alert.
 - **`DATABASE_URL`** selects the database by its URL scheme. Wingman's fill command uses its own `WINGMAN_DATABASE_URL` (the same value today), set only on the owner's machine, so the two can differ later.
 - **Default production database: Neon Postgres** (free plan, no time limit, no card; the compute scales to zero after 5 minutes idle, which the connection retry below covers). Local development and tests use a plain SQLite file. Driver: `psycopg` (v3); URL form `postgresql+psycopg://...`.
 - **Tested combinations:** SQLite and Postgres (CI runs the storage tests against a Postgres service container). Other databases are supported in principle; a fork that uses one adds and runs its own tests.

@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `preview` and `dry-run` no longer upgrade the database schema; they stop if it does not match the code. Other commands upgrade it once, not twice.
+- `make` lists every target. New targets for inspecting jobs, the local pages, first-time setup, the GitHub workflow and code checks. `send`, `daily`, `trigger` and `push-profile` ask you to type their name first. Renamed: `run` is `daily`, `dry-run` is `preview-fresh`, `review` is `export-review`.
 - Project documentation: specification, architecture, security guards and implementation plan.
 - Spec and plan for several profiles per user: one profile file, one email per enabled profile, evaluations and sent history keyed by profile.
 - Storage keys evaluations and sent history by `(user_id, profile_id, job_id)`; Postgres via `psycopg` is tested in CI.
@@ -19,7 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Himalayas searches filter by the profile's countries; WWR place tags in titles set the region.
 - `make review` exports picked and rejected jobs per profile to CSV for tuning the scoring.
 - Fixed: re-scoring no longer turns a sent job into an excluded one; `funnel`, `explain` and `export-review` no longer run migrations, and their database errors no longer print the host.
-- `job-digest tracker`: a local page to mark emailed jobs good or bad and follow each application; `job-digest feedback` counts the marks. Adds three tables.\n- `job-digest wingman-web`: a local page that matches a form's questions to your prepared answers, with lists of accepted and rejected matches.\n- `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
+- `job-digest tracker`: a local page to mark emailed jobs good or bad and follow each application; `job-digest feedback` counts the marks. Adds three tables.
+- `job-digest wingman-web`: a local page that matches a form's questions to your prepared answers, with lists of accepted and rejected matches.
+- `make test` runs the Postgres tests locally in a throwaway Docker database; shell variables now win over `.env`.
 - We Work Remotely source (Back-End and DevOps feeds); a job listed by two sources is sent once.
 - `jobs.source_job_id` is text so Himalayas listing URLs can be stored.
 - Job pages are stored in batches as they arrive. A row that cannot be stored is skipped and reported; the rest of the page is kept.

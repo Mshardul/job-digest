@@ -1,7 +1,7 @@
 ---
 role: truth
 created: 2026-11-16
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 note: Source of truth. Every decision goes through this file first.
 ---
 
@@ -96,7 +96,7 @@ Each run performs these steps in order:
 2. **Migrate** the database to the latest schema (fails loudly on error).
 3. **Fetch** listings from every enabled source (§4). Himalayas queries are built per evaluated profile; each distinct query is fetched once. Each page is stored as soon as it arrives (§10.1).
 4. **Normalize** each listing into the common job shape (§5).
-5. **Deduplicate** across sources (§5.4).
+5. **Deduplicate** (§5.4).
 6. **Close jobs** that disappeared from sources that return a complete feed (§5.5).
 7. **For each enabled profile:** gate, score, select, render and send (§6–§9). Failures are stored as `excluded` with a reason. One profile erroring, or one source failing, does not stop the other profiles' emails. The run still exits non-zero so GitHub flags it.
 8. **Record** sent history, job statuses, score breakdowns and the run summary with its funnel (§10). Sent history is written only after a successful send, so a failed send is retried on the next run. History is written immediately after SMTP accepts the mail. A job whose stored evaluation status is `sent` is also treated as already sent.
@@ -252,11 +252,15 @@ Taken from the source's structured field when one exists. Otherwise inferred fro
 
 A job with no company or title never matches.
 
-The digest skips copies per profile and does not merge them. Only copies from different sources are skipped:
+Each stored listing that is a copy points at its original in `duplicate_of`; the original's is empty. A copy has the same company and title as the original, from any source, and was posted within the maximum job age of it. A listing further apart starts a new original. The original is the listing seen first, with ties going to the lower id. A copy never points at another copy, and nothing is deleted. On every run, after any fetch and before sending, the marks are worked out again for all stored listings.
 
-- A copy is left out if it was already sent from another source, or if Himalayas lists it in the same run at `min_fit` or above.
-- Among other sources' copies in one run, one source is kept: a copy posted within `recent_days` beats an older one, then the higher score, then the newer date.
-- Copies from one source are never matched against each other.
+The digest does not merge copies. For each profile a job and its copies are one group:
+
+- Copies that fail the profile's gates or are below `min_fit` are ignored, so a closed original never hides an open copy.
+- If any copy in the group was already sent to the profile, nothing from the group is sent.
+- A listing with the same company and title as a job sent to the profile within the maximum job age is not sent, even when it is marked as a new original.
+- One email never holds the same company and title twice.
+- Otherwise one copy is sent: a Himalayas copy first, then one posted within `recent_days`, then the higher score, then the newer date.
 
 ### 5.5 Closed jobs
 
@@ -466,7 +470,7 @@ Source-provided strings whose length is not under our control are stored as text
 
 | Table | Holds |
 |---|---|
-| `jobs` | One row per deduplicated job (fields in §5.1) |
+| `jobs` | One row per listing (fields in §5.1); `duplicate_of` marks copies (§5.4). Every job reference in the tables below is a foreign key to it |
 | `profile_job_matches` | Per `user_id` + `profile_id` + job: last seen by that profile's search, `profile_version`, job fingerprint, `evaluated_at` |
 | `job_evaluations` | Per `user_id` + `profile_id` + job: `status`, `fit`, `score`, `score_breakdown` (JSON), `matched_skills`, `exclusion_reason`, `region_source`, `profile_version`, `evaluated_at` |
 | `sent_history` | Per `user_id` + `profile_id` + job: when it was sent and in which run |
@@ -538,6 +542,7 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest explain JOB [--profile ID ...]` | Prints a stored job's status and score breakdown for each profile (or the given ones): role tier and points, each matched skill with where it matched and its factor, skills points, language penalty, `fit`, region and pay points, `total`, region source and profile version. `JOB` is the job id or its exact listing or apply URL (the `url` column of `export-review`). Local only — refuses to run inside GitHub Actions |
 | `job-digest funnel [--runs N]` | Prints the stored funnel of the last N runs (default 7): fetched, new, excluded, scored, below `min_fit`, selected, sent, store failures, excluded per gate and per-source counts. The counts cover all profiles of the run together. Local only — refuses to run inside GitHub Actions |
 | `job-digest queries [--runs N]` | Prints one line per Himalayas query over the last N runs that saved query stats (default 7): requests, jobs returned, jobs only that query found, how many are good (passed an owning profile's gates with `fit` at or above its `min_fit`), and `drop`. Queries marked `drop` can all be removed together: every good job stays findable by a remaining query of the same profile. A query that failed in every run is not marked, and queries no profile searches any more are left out. Removal candidates come first. Local only — refuses to run inside GitHub Actions |
+| `job-digest dupes [--days N]` | Compares stored jobs posted in the last N days (default: the maximum job age). Exact matches are listings with the same company and title (the digest sends one of each such group posted within the maximum job age). Near matches are pairs it keeps apart that have the same or a variant company name and share at least 60% of title words; a variant is equal once legal suffixes are removed, or one name being the leading words of the other. Prints only a summary: counts by cross-source and same-source, how many exact groups share a region, and the most repeated companies. Writes every group and pair to `review/dupes.txt`, replaced on each run; the file is private and gitignored. Changes nothing stored. Local only — refuses to run inside GitHub Actions |
 | `job-digest answer [FILE] [--profile ID] [--answers PATH]` | Matches questions (one per line, from `FILE` or standard input) to `private/answers.yaml` and prints `MATCH`, `UNSURE` or `NO MATCH` for each (WINGMAN §5). Records unanswered ones in `private/unmatched.yaml`. Local only: refuses to run inside GitHub Actions |
 | `job-digest wingman-web [--port N] [--answers PATH]` | Serves the Wingman page on `127.0.0.1` (WINGMAN §5.1). Local only: refuses to run inside GitHub Actions |
 | `job-digest fill JOB [JOB ...] [--live] [--answers PATH]` | Fills the application form of each stored job in one browser session; dry run unless `--live`. Never submits (WINGMAN §6). Local only: refuses to run inside GitHub Actions |
@@ -545,14 +550,47 @@ Alerts are separate from the digest and never appear in it.
 | `job-digest tracker [--port N]` | Serves the job tracker page on `127.0.0.1` (§13). Local only: refuses to run inside GitHub Actions |
 | `job-digest feedback [--profile ID ...]` | Prints each profile's good and bad verdict counts by score band, role tier and matched skill (§13.3). Local only: refuses to run inside GitHub Actions |
 | `job-digest validate-profile` | Checks every profile for errors; also the first step of every workflow run. In GitHub Actions it prints counts and generic messages only |
-| `make validate` | Check the profile and local config |
-| `make fetch` | Fetch Himalayas and store the pages |
-| `make preview` | Evaluate jobs already in the database and print emails, without sending |
-| `make send` | Evaluate jobs already in the database and send emails for enabled profiles |
-| `make dry-run` | `validate` + `fetch` + `preview` |
-| `make run` | `validate` + `fetch --enabled` + `send`. A partial fetch still runs `send`, then the target exits non-zero |
 
-Migrate runs inside `fetch`, `preview`, `send` and `tracker`. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
+Make targets wrap these commands and the routine developer and setup steps. `make` with no target lists them all by group.
+
+| Group | Target | What it does | Arguments |
+|---|---|---|---|
+| Pipeline | `validate` | Check the profile and local config | |
+| Pipeline | `fetch` | Download listings and store them | `PROFILE` |
+| Pipeline | `preview` | Print emails from stored jobs, send nothing | `PROFILE` |
+| Pipeline | `preview-fresh` | `validate`, `fetch`, `preview` | `PROFILE` |
+| Pipeline | `send` | Send real email from stored jobs. Confirms | |
+| Pipeline | `daily` | `validate`, `fetch --enabled`, `send`. Confirms | |
+| Inspect | `explain` | One job's status and score | `JOB` (required), `PROFILE` |
+| Inspect | `funnel` | Counts per stage over recent runs | `RUNS` |
+| Inspect | `dupes` | Likely duplicate stored jobs | `DAYS` |
+| Tuning | `export-review` | Write the review CSV | |
+| Tuning | `feedback` | Good and bad verdict counts | `PROFILE` |
+| Tuning | `queries` | Which queries bring no good job | `RUNS` |
+| Pages | `tracker` | Job tracker page | `PORT` |
+| Pages | `wingman` | Wingman page (`wingman-web`) | `PORT` |
+| Setup | `init` | Create `.env` and `profile.yaml` from the examples | |
+| Setup | `doctor` | Report what is installed and present | |
+| Setup | `setup` | Install dependencies and pre-commit hooks | |
+| GitHub | `push-profile` | Validate, then set the `JOB_DIGEST_PROFILE` secret. Confirms | |
+| GitHub | `trigger` | Start the digest workflow, which sends email. Confirms | |
+| GitHub | `logs` | Show the latest digest run | |
+| Code | `format` | Format the code | |
+| Code | `lint` | Format check and lint, no changes | |
+| Code | `typecheck` | mypy on `src` | |
+| Code | `check` | `lint`, `typecheck`, `test`, pre-commit on all files | |
+| Tests | `test` | All tests with a throwaway Postgres | |
+| Tests | `test-fast` | Tests without Docker; Postgres tests are skipped | |
+| Tests | `test-db` | Start the test database | |
+| Tests | `test-db-stop` | Remove the test database | |
+
+- **Confirmation:** `send`, `daily`, `trigger` and `push-profile` say what will happen and ask the user to type the target name. Anything else, or no terminal, aborts with a non-zero exit. There is no bypass. `daily` asks once, before fetching.
+- **`daily`:** a partial fetch still runs `send`, then the target exits non-zero.
+- **`init`:** never overwrites an existing file. New files are readable by the owner only.
+- **`doctor`:** checks `git`, `uv`, `docker`, `gh` and its login, `.env`, `profile.yaml` and `private/answers.yaml`. It reports presence only and reads no private file. It exits non-zero only when `uv`, `.env` or `profile.yaml` is missing.
+- **GitHub targets:** they act on the repository named by the `origin` remote, so a fork never touches the upstream repository. The confirmation names that repository.
+
+`run`, `fetch`, `send` and `tracker` upgrade the database schema once when they start. `preview` and `dry-run` never change it: if it does not match the code, they stop and say so. No other command upgrades it, except `fill` for its own table. After a successful fetch, `preview` and `send` reuse the stored jobs and do not call Himalayas.
 
 On a local run, `job-digest` itself also loads `.env` when the file exists, and prefers `profile.yaml` over `JOB_DIGEST_PROFILE` when the file exists. A value already set in the shell wins over `.env`, so one run can be overridden. GitHub Actions keeps using secrets only and does not read `.env` or `profile.yaml`. Make targets run from the repository root so those files are found.
 
